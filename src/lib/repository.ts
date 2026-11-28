@@ -11,6 +11,7 @@ import type {
   CashClosureItemSummary,
   CategoryConfig,
   CategoryPricingMode,
+  ComboComponentItem,
   FulfillmentType,
   Order,
   OrderItem,
@@ -55,7 +56,7 @@ export function normalizeCategories(raw?: CategoryConfig[] | null): CategoryConf
     if (!item || typeof item.id !== "string" || typeof item.name !== "string") continue;
     const id = item.id.trim();
     const name = sanitizeText(item.name, 40);
-    if (!id || !name || seen.has(id)) continue;
+    if (!id || !name || id === "combos" || seen.has(id)) continue;
     seen.add(id);
 
     if (id === "titulares") {
@@ -91,10 +92,17 @@ export function normalizeCategories(raw?: CategoryConfig[] | null): CategoryConf
 }
 
 export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
+  const rawPct = settings.combo_papas_discount_pct;
+  const comboPct =
+    typeof rawPct === "number" && Number.isFinite(rawPct)
+      ? Math.max(0, Math.min(90, Math.round(rawPct)))
+      : INITIAL_SETTINGS.combo_papas_discount_pct;
+
   return {
     ...INITIAL_SETTINGS,
     ...settings,
     burgers_section_title: sanitizeText(settings.burgers_section_title, 60) || "Hamburguesas",
+    combo_papas_discount_pct: comboPct,
     categories: normalizeCategories(settings.categories),
     admin_pin: "",
   };
@@ -104,7 +112,7 @@ function mergeMissingSimpleVariants(products: Product[]): { products: Product[];
   let changed = false;
   const initialMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
   const merged = products.map((product) => {
-    if (product.category === "papas") return product;
+    if (product.category === "papas" || product.category === "combos") return product;
     const hasSimple = product.variants.some((v) => v.id === "simple");
     if (hasSimple) return product;
     const seedProduct = initialMap.get(product.id);
@@ -131,6 +139,10 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       burgers_section_title:
         sanitizeText(parsed.settings?.burgers_section_title, 60) ||
         INITIAL_SETTINGS.burgers_section_title,
+      combo_papas_discount_pct:
+        typeof parsed.settings?.combo_papas_discount_pct === "number"
+          ? Math.max(0, Math.min(90, Math.round(parsed.settings.combo_papas_discount_pct)))
+          : INITIAL_SETTINGS.combo_papas_discount_pct,
       categories: normalizeCategories(parsed.settings?.categories),
     };
     const db: LocalDbSchema = {
@@ -330,6 +342,10 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     input.fulfillment_type === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
 
   const productsMap = new Map(state.products.map((p) => [p.id, p]));
+  const hasMainItem = input.items.some((req) => {
+    const prod = productsMap.get(req.productId);
+    return prod && prod.category !== "papas";
+  });
 
   const resolvedItems: OrderItem[] = [];
   for (const reqItem of input.items) {
@@ -337,11 +353,33 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     if (!product || !product.is_available) {
       throw new Error(`El producto "${reqItem.productId}" no está disponible en este momento.`);
     }
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(reqItem.quantity) || 1)));
+
+    if (reqItem.variantId === "combo-papas" && product.category === "papas" && hasMainItem) {
+      const pct = settings.combo_papas_discount_pct ?? 10;
+      const basePrice = product.variants[0]?.price ?? 0;
+      const comboPrice = Math.round(basePrice * (1 - pct / 100));
+      resolvedItems.push({
+        productId: product.id,
+        name: product.name,
+        category: product.category,
+        bread: null,
+        variantId: "combo-papas",
+        variantLabel: pct > 0 ? `Combo -${pct}%` : "Combo",
+        patties: 0,
+        unitPrice: comboPrice,
+        quantity: qty,
+        comment: sanitizeText(reqItem.comment, 220),
+        combo_items: null,
+      });
+      continue;
+    }
+
     const variant = product.variants.find((v) => v.id === reqItem.variantId);
     if (!variant) {
       throw new Error(`Variante inválida para "${product.name}".`);
     }
-    const qty = Math.max(1, Math.min(20, Math.floor(Number(reqItem.quantity) || 1)));
+
     resolvedItems.push({
       productId: product.id,
       name: product.name,
@@ -353,6 +391,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       unitPrice: variant.price,
       quantity: qty,
       comment: sanitizeText(reqItem.comment, 220),
+      combo_items: product.combo_items ?? null,
     });
   }
 
@@ -370,6 +409,14 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     input.cash_tendered > 0
       ? Math.round(input.cash_tendered)
       : null;
+
+  if (!isPos && input.payment_method === "cash") {
+    if (cleanCashTendered === null || cleanCashTendered < total) {
+      throw new Error("El monto en efectivo debe ser mayor o igual al total del pedido.");
+    }
+  }
+
+  const orderSource: "web" | "pos" = isPos ? "pos" : "web";
 
   if (state.mode === "supabase") {
     const supabase = createSupabaseServerClient();
@@ -399,6 +446,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         const payload = {
           id: crypto.randomUUID(),
           code,
+          source: orderSource,
           customer_name: customerName,
           customer_phone: customerPhone,
           fulfillment_type: input.fulfillment_type,
@@ -424,10 +472,12 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         }
 
         let finalError = error;
-        if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
-          const { wsp_confirmed: _omit, ...legacyPayload } = payload;
-          void _omit;
-          const retry = await supabase.from("orders").insert(legacyPayload).select("*").single();
+        const lowerErr = error?.message?.toLowerCase() ?? "";
+        if (error && (lowerErr.includes("source") || lowerErr.includes("wsp_confirmed"))) {
+          const fallbackPayload: Record<string, unknown> = { ...payload };
+          if (lowerErr.includes("source")) delete fallbackPayload.source;
+          if (lowerErr.includes("wsp_confirmed")) delete fallbackPayload.wsp_confirmed;
+          const retry = await supabase.from("orders").insert(fallbackPayload).select("*").single();
           if (!retry.error && retry.data) {
             return retry.data as Order;
           }
@@ -474,6 +524,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     const order: Order = {
       id: crypto.randomUUID(),
       code,
+      source: orderSource,
       customer_name: customerName,
       customer_phone: customerPhone,
       fulfillment_type: input.fulfillment_type,
@@ -545,6 +596,166 @@ export async function updateOrderFields(
   });
 }
 
+export interface UpdateOrderFullInput {
+  customer_name: string;
+  customer_phone: string;
+  fulfillment_type: FulfillmentType;
+  address?: string | null;
+  address_notes?: string | null;
+  payment_method: PaymentMethod;
+  cash_tendered?: number | null;
+  items: OrderItem[];
+}
+
+export async function updateOrderFull(
+  code: string,
+  input: UpdateOrderFullInput
+): Promise<Order | null> {
+  const cleanCode = code.toUpperCase().replace(/^#/, "");
+  const state = await getAppState();
+  const settings = state.settings;
+
+  const customerName = sanitizeText(input.customer_name, 80) || "Mostrador";
+  const customerPhone = sanitizeText(input.customer_phone, 32);
+  const fulfillmentType: FulfillmentType =
+    input.fulfillment_type === "delivery" ? "delivery" : "pickup";
+  const cleanAddress =
+    fulfillmentType === "delivery" ? sanitizeText(input.address, 180) : null;
+
+  if (fulfillmentType === "delivery" && !cleanAddress) {
+    throw new Error("Ingresá la dirección de entrega para un pedido con Delivery.");
+  }
+
+  const cleanNotes =
+    fulfillmentType === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
+
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new Error("La comanda debe tener al menos un ítem.");
+  }
+
+  const cleanItems: OrderItem[] = input.items.map((item) => ({
+    productId: sanitizeText(item.productId, 80) || "item",
+    name: sanitizeText(item.name, 80) || "Producto",
+    category: sanitizeText(item.category, 60) || "titulares",
+    bread: item.bread ? sanitizeText(item.bread, 60) : null,
+    variantId: sanitizeText(item.variantId, 40) || "unico",
+    variantLabel: sanitizeText(item.variantLabel, 40) || "Precio",
+    patties: Math.max(0, Math.min(20, Math.floor(Number(item.patties) || 0))),
+    unitPrice: Math.max(0, Math.round(Number(item.unitPrice) || 0)),
+    quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
+    comment: sanitizeText(item.comment, 220),
+    combo_items: Array.isArray(item.combo_items) ? item.combo_items : null,
+  }));
+
+  const subtotal = cleanItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+  const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;
+  const total = subtotal + deliveryFee;
+  const paymentMethod: PaymentMethod =
+    input.payment_method === "transfer" ? "transfer" : "cash";
+  const cleanCashTendered =
+    paymentMethod === "cash" &&
+    typeof input.cash_tendered === "number" &&
+    Number.isFinite(input.cash_tendered) &&
+    input.cash_tendered > 0
+      ? Math.round(input.cash_tendered)
+      : null;
+
+  const whatsappMessage = buildWhatsappMessage({
+    code: cleanCode,
+    customerName,
+    customerPhone,
+    fulfillmentType,
+    address: cleanAddress,
+    addressNotes: cleanNotes,
+    paymentMethod,
+    cashTendered: cleanCashTendered,
+    items: cleanItems,
+    subtotal,
+    deliveryFee,
+    total,
+    settings,
+  });
+
+  const now = new Date().toISOString();
+  const updatePayload = {
+    customer_name: customerName,
+    customer_phone: customerPhone,
+    fulfillment_type: fulfillmentType,
+    address: cleanAddress,
+    address_notes: cleanNotes,
+    payment_method: paymentMethod,
+    cash_tendered: cleanCashTendered,
+    items: cleanItems,
+    subtotal,
+    delivery_fee: deliveryFee,
+    total,
+    whatsapp_message: whatsappMessage,
+    updated_at: now,
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("orders")
+        .update(updatePayload)
+        .eq("code", cleanCode)
+        .select("*")
+        .maybeSingle();
+      if (!error && data) return data as Order;
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const idx = db.orders.findIndex((o) => o.code.toUpperCase() === cleanCode);
+    if (idx === -1) return null;
+    db.orders[idx] = {
+      ...db.orders[idx],
+      ...updatePayload,
+    };
+    await writeLocalDb(db);
+    return db.orders[idx];
+  });
+}
+
+export async function deleteOrder(code: string): Promise<boolean> {
+  const cleanCode = code.toUpperCase().replace(/^#/, "");
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("orders")
+        .delete()
+        .eq("code", cleanCode)
+        .select("id")
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) {
+        const stillThere = await getOrderByCode(cleanCode);
+        if (stillThere) {
+          throw new Error(
+            "Falta correr el schema.sql actualizado en Supabase para habilitar el permiso de borrado de pedidos (Public delete orders)."
+          );
+        }
+        return false;
+      }
+      return true;
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const before = db.orders.length;
+    db.orders = db.orders.filter((o) => o.code.toUpperCase() !== cleanCode);
+    if (db.orders.length === before) return false;
+    await writeLocalDb(db);
+    return true;
+  });
+}
+
 export async function updateStoreSettings(
   patch: Partial<Omit<StoreSettings, "id" | "updated_at">>
 ): Promise<StoreSettings> {
@@ -558,6 +769,12 @@ export async function updateStoreSettings(
   if (patch.pickup_address !== undefined) cleanPatch.pickup_address = patch.pickup_address;
   if (patch.burgers_section_title !== undefined) {
     cleanPatch.burgers_section_title = patch.burgers_section_title;
+  }
+  if (patch.combo_papas_discount_pct !== undefined) {
+    cleanPatch.combo_papas_discount_pct = Math.max(
+      0,
+      Math.min(90, Math.round(patch.combo_papas_discount_pct))
+    );
   }
   if (patch.categories !== undefined) {
     cleanPatch.categories = normalizeCategories(patch.categories);
@@ -583,11 +800,12 @@ export async function updateStoreSettings(
         if (
           msg.includes("categories") ||
           msg.includes("burgers_section_title") ||
+          msg.includes("combo_papas_discount_pct") ||
           error.code === "42703" ||
           error.code === "PGRST204"
         ) {
           throw new Error(
-            "Falta ejecutar la migración SQL en Supabase para guardar categorías o el título de sección."
+            "Falta ejecutar el archivo schema.sql actualizado en Supabase para guardar esta configuración."
           );
         }
         throw new Error(error.message);
@@ -603,6 +821,10 @@ export async function updateStoreSettings(
       burgers_section_title:
         sanitizeText(patch.burgers_section_title ?? db.settings.burgers_section_title, 60) ||
         "Hamburguesas",
+      combo_papas_discount_pct:
+        patch.combo_papas_discount_pct !== undefined
+          ? Math.max(0, Math.min(90, Math.round(patch.combo_papas_discount_pct)))
+          : db.settings.combo_papas_discount_pct,
       categories: normalizeCategories(patch.categories ?? db.settings.categories),
       updated_at: now,
     };
@@ -613,14 +835,37 @@ export async function updateStoreSettings(
 
 export async function updateProduct(
   id: string,
-  patch: { is_available?: boolean; variants?: ProductVariant[] }
+  patch: { is_available?: boolean; variants?: ProductVariant[]; category?: ProductCategory }
 ): Promise<Product | null> {
+  const cleanPatch: {
+    is_available?: boolean;
+    variants?: ProductVariant[];
+    category?: ProductCategory;
+  } = {};
+
+  if (typeof patch.is_available === "boolean") {
+    cleanPatch.is_available = patch.is_available;
+  }
+  if (Array.isArray(patch.variants)) {
+    cleanPatch.variants = patch.variants;
+  }
+  if (typeof patch.category === "string" && patch.category.trim()) {
+    const state = await getAppState();
+    const targetCat = patch.category.trim();
+    const valid =
+      targetCat === "combos" || state.settings.categories.some((c) => c.id === targetCat);
+    if (!valid) {
+      throw new Error("La categoría destino no existe.");
+    }
+    cleanPatch.category = targetCat;
+  }
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
     if (supabase) {
       const { data, error } = await supabase
         .from("products")
-        .update(patch)
+        .update(cleanPatch)
         .eq("id", id)
         .select("*")
         .maybeSingle();
@@ -633,11 +878,14 @@ export async function updateProduct(
     const db = await readLocalDb();
     const prod = db.products.find((p) => p.id === id);
     if (!prod) return null;
-    if (typeof patch.is_available === "boolean") {
-      prod.is_available = patch.is_available;
+    if (cleanPatch.is_available !== undefined) {
+      prod.is_available = cleanPatch.is_available;
     }
-    if (Array.isArray(patch.variants)) {
-      prod.variants = patch.variants;
+    if (cleanPatch.variants !== undefined) {
+      prod.variants = cleanPatch.variants;
+    }
+    if (cleanPatch.category !== undefined) {
+      prod.category = cleanPatch.category;
     }
     await writeLocalDb(db);
     return prod;
@@ -738,13 +986,14 @@ export async function createProduct(input: {
   description: string;
   imageDataUrl?: string | null;
   variants: ProductVariant[];
+  combo_items?: ComboComponentItem[] | null;
 }): Promise<Product> {
   const validVariants = input.variants
     .filter((v) => Number.isFinite(v.price) && v.price > 0)
     .map((v) => ({
       id: sanitizeText(v.id, 30) || "unico",
       label: sanitizeText(v.label, 30) || "Precio",
-      patties: Math.max(0, Math.min(8, Math.floor(Number(v.patties) || 0))),
+      patties: Math.max(0, Math.min(20, Math.floor(Number(v.patties) || 0))),
       price: Math.round(v.price),
       compareAtPrice: v.compareAtPrice ?? null,
     }));
@@ -754,16 +1003,31 @@ export async function createProduct(input: {
   }
 
   const state = await getAppState();
+  const isCombo = input.category === "combos";
   const catConfig = state.settings.categories.find((c) => c.id === input.category);
-  if (!catConfig) {
+  if (!isCombo && !catConfig) {
     throw new Error("La categoría seleccionada no existe.");
   }
 
   const cleanName = sanitizeText(input.name, 80);
   const cleanDescription = sanitizeText(input.description, 400);
   if (!cleanName || !cleanDescription) {
-    throw new Error("Completá el nombre y descripción del plato.");
+    throw new Error("Completá el nombre y descripción.");
   }
+
+  const cleanComboItems: ComboComponentItem[] | null =
+    isCombo && Array.isArray(input.combo_items) && input.combo_items.length > 0
+      ? input.combo_items.map((ci) => ({
+          productId: sanitizeText(ci.productId, 80) || "item",
+          name: sanitizeText(ci.name, 80) || "Producto",
+          category: sanitizeText(ci.category, 60) || "titulares",
+          bread: ci.bread ? sanitizeText(ci.bread, 60) : null,
+          variantId: sanitizeText(ci.variantId, 40) || "unico",
+          variantLabel: sanitizeText(ci.variantLabel, 40) || "Precio",
+          patties: Math.max(0, Math.min(12, Math.floor(Number(ci.patties) || 0))),
+          quantity: Math.max(1, Math.min(20, Math.floor(Number(ci.quantity) || 1))),
+        }))
+      : null;
 
   const baseSlug = slugifyName(cleanName);
   const uniqueId = `${baseSlug}-${Date.now().toString().slice(-4)}`;
@@ -775,15 +1039,19 @@ export async function createProduct(input: {
     slug: uniqueId,
     name: cleanName,
     category: input.category,
-    bread:
-      catConfig.pricing_mode === "single"
+    bread: isCombo
+      ? input.bread
+        ? sanitizeText(input.bread, 60)
+        : null
+      : catConfig?.pricing_mode === "single"
         ? null
         : sanitizeText(input.bread, 60) || "Pan Brioche",
     description: cleanDescription,
     image_url: imageUrl,
     variants: validVariants,
+    ...(cleanComboItems ? { combo_items: cleanComboItems } : {}),
     is_available: true,
-    sort_order: maxOrder + 1,
+    sort_order: isCombo ? 0 : maxOrder + 1,
   };
 
   if (isSupabaseConfigured()) {
@@ -796,9 +1064,15 @@ export async function createProduct(input: {
         .single();
       if (!error && data) return data as Product;
       if (error) {
-        if (error.code === "23514") {
+        const msg = error.message?.toLowerCase() ?? "";
+        if (
+          error.code === "23514" ||
+          msg.includes("combo_items") ||
+          error.code === "42703" ||
+          error.code === "PGRST204"
+        ) {
           throw new Error(
-            "Ejecutá primero la migración SQL en Supabase para habilitar categorías nuevas."
+            "Ejecutá primero el archivo schema.sql actualizado en Supabase para habilitar combos y categorías nuevas."
           );
         }
         throw new Error(error.message);
@@ -822,8 +1096,8 @@ export async function createCategory(input: {
   if (cleanName.length < 2) {
     throw new Error("El nombre de la categoría debe tener al menos 2 caracteres.");
   }
-  if (cleanName.toLowerCase() === "hamburguesas") {
-    throw new Error("La categoría Hamburguesas ya existe y es fija.");
+  if (cleanName.toLowerCase() === "hamburguesas" || cleanName.toLowerCase() === "combos") {
+    throw new Error("Ese nombre de categoría está reservado por el sistema.");
   }
 
   const state = await getAppState();
@@ -836,7 +1110,9 @@ export async function createCategory(input: {
 
   const baseId = slugifyName(cleanName);
   const collision =
-    baseId === "titulares" || state.settings.categories.some((c) => c.id === baseId);
+    baseId === "titulares" ||
+    baseId === "combos" ||
+    state.settings.categories.some((c) => c.id === baseId);
   const newId = collision ? `${baseId}-${Date.now().toString().slice(-3)}` : baseId;
 
   const maxOrder = state.settings.categories.reduce(
@@ -859,9 +1135,42 @@ export async function createCategory(input: {
   return updated.categories;
 }
 
+export async function reorderCategories(orderedIds: string[]): Promise<CategoryConfig[]> {
+  const state = await getAppState();
+  const current = state.settings.categories;
+  const byId = new Map(current.map((c) => [c.id, c]));
+
+  const nextList: CategoryConfig[] = [];
+  const added = new Set<string>();
+
+  for (const rawId of orderedIds) {
+    const id = sanitizeText(rawId, 60);
+    const cat = byId.get(id);
+    if (cat && !added.has(id)) {
+      nextList.push(cat);
+      added.add(id);
+    }
+  }
+
+  for (const cat of current) {
+    if (!added.has(cat.id)) {
+      nextList.push(cat);
+      added.add(cat.id);
+    }
+  }
+
+  const reindexed = nextList.map((cat, idx) => ({
+    ...cat,
+    sort_order: idx + 1,
+  }));
+
+  const updated = await updateStoreSettings({ categories: reindexed });
+  return updated.categories;
+}
+
 export async function deleteCategory(
   categoryId: string
-): Promise<{ categories: CategoryConfig[]; deletedProducts: number }> {
+): Promise<{ categories: CategoryConfig[] }> {
   const cleanId = sanitizeText(categoryId, 60);
   const state = await getAppState();
   const target = state.settings.categories.find((c) => c.id === cleanId);
@@ -872,43 +1181,13 @@ export async function deleteCategory(
     throw new Error("La categoría Hamburguesas es fija y no se puede eliminar.");
   }
 
-  const nextCategories = state.settings.categories.filter((c) => c.id !== cleanId);
+  // Conserva todos los platos cargados en public.products sin borrarlos
+  const nextCategories = state.settings.categories
+    .filter((c) => c.id !== cleanId)
+    .map((c, idx) => ({ ...c, sort_order: idx + 1 }));
 
-  if (isSupabaseConfigured()) {
-    const supabase = createSupabaseServerClient();
-    if (supabase) {
-      const { data: deletedRows, error: delErr } = await supabase
-        .from("products")
-        .delete()
-        .eq("category", cleanId)
-        .select("id");
-      if (delErr) {
-        throw new Error(delErr.message);
-      }
-      const updated = await updateStoreSettings({ categories: nextCategories });
-      return {
-        categories: updated.categories,
-        deletedProducts: deletedRows?.length ?? 0,
-      };
-    }
-  }
-
-  return enqueueWrite(async () => {
-    const db = await readLocalDb();
-    const before = db.products.length;
-    db.products = db.products.filter((p) => p.category !== cleanId);
-    const deletedProducts = before - db.products.length;
-    db.settings = {
-      ...db.settings,
-      categories: normalizeCategories(nextCategories),
-      updated_at: new Date().toISOString(),
-    };
-    await writeLocalDb(db);
-    return {
-      categories: db.settings.categories,
-      deletedProducts,
-    };
-  });
+  const updated = await updateStoreSettings({ categories: nextCategories });
+  return { categories: updated.categories };
 }
 
 function getArgentinaDateKey(iso: string): string {
@@ -973,8 +1252,14 @@ function buildClosureFromOrders(openOrders: Order[]): CashClosure {
     orders_detail: openOrders.map((o) => ({
       code: o.code,
       customer_name: o.customer_name,
+      customer_phone: o.customer_phone,
       payment_method: o.payment_method,
       fulfillment_type: o.fulfillment_type,
+      address: o.address,
+      address_notes: o.address_notes,
+      subtotal: o.subtotal,
+      delivery_fee: o.delivery_fee,
+      cash_tendered: o.cash_tendered,
       total: o.total,
       created_at: o.created_at,
       items: o.items,

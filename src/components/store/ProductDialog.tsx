@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { Check, Minus, Plus, X } from "lucide-react";
 import { formatARS } from "@/lib/format";
 import type { Product, ProductVariant } from "@/types/domain";
 
 interface ProductDialogProps {
   product: Product | null;
+  friesProducts: Product[];
+  comboPapasDiscountPct: number;
   onClose: () => void;
   onAddToCart: (item: {
     product: Product;
@@ -16,12 +18,19 @@ interface ProductDialogProps {
   }) => void;
 }
 
-export function ProductDialog({ product, onClose, onAddToCart }: ProductDialogProps) {
+export function ProductDialog({
+  product,
+  friesProducts,
+  comboPapasDiscountPct,
+  onClose,
+  onAddToCart,
+}: ProductDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const commentId = useId();
 
   const [selectedVariantId, setSelectedVariantId] = useState<string>("");
+  const [selectedFriesId, setSelectedFriesId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [comment, setComment] = useState("");
 
@@ -31,6 +40,7 @@ export function ProductDialog({ product, onClose, onAddToCart }: ProductDialogPr
 
     if (product) {
       setSelectedVariantId(product.variants[0]?.id ?? "");
+      setSelectedFriesId(null);
       setQuantity(1);
       setComment("");
       if (!dialog.open) {
@@ -65,17 +75,57 @@ export function ProductDialog({ product, onClose, onAddToCart }: ProductDialogPr
 
   const activeVariant =
     product?.variants.find((v) => v.id === selectedVariantId) ?? product?.variants[0] ?? null;
-  const lineTotal = activeVariant ? activeVariant.price * quantity : 0;
+
+  const canOfferComboFries = Boolean(
+    product &&
+      product.category !== "papas" &&
+      product.category !== "combos" &&
+      friesProducts.length > 0
+  );
+
+  const selectedFriesProduct = canOfferComboFries
+    ? friesProducts.find((f) => f.id === selectedFriesId) ?? null
+    : null;
+
+  const getComboFriesPrice = (fries: Product) => {
+    const base = fries.variants[0]?.price ?? 0;
+    return Math.round(base * (1 - comboPapasDiscountPct / 100));
+  };
+
+  const selectedFriesPrice = selectedFriesProduct
+    ? getComboFriesPrice(selectedFriesProduct)
+    : 0;
+
+  const lineTotal = activeVariant ? (activeVariant.price + selectedFriesPrice) * quantity : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!product || !activeVariant) return;
+
     onAddToCart({
       product,
       variant: activeVariant,
       quantity,
       comment: comment.trim(),
     });
+
+    if (selectedFriesProduct) {
+      const basePrice = selectedFriesProduct.variants[0]?.price ?? 0;
+      const comboPrice = getComboFriesPrice(selectedFriesProduct);
+      onAddToCart({
+        product: selectedFriesProduct,
+        variant: {
+          id: "combo-papas",
+          label: comboPapasDiscountPct > 0 ? `Combo -${comboPapasDiscountPct}%` : "Combo",
+          patties: 0,
+          price: comboPrice,
+          compareAtPrice: comboPapasDiscountPct > 0 ? basePrice : null,
+        },
+        quantity,
+        comment: "",
+      });
+    }
+
     onClose();
   };
 
@@ -183,6 +233,65 @@ export function ProductDialog({ product, onClose, onAddToCart }: ProductDialogPr
                   </span>
                 </div>
               </div>
+            )}
+
+            {/* Armado de Combo con Papas en 1 clic (sin bebidas) */}
+            {canOfferComboFries && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-bold text-[#F8FAFC]">
+                  Sumá papas en combo (1 clic)
+                  {comboPapasDiscountPct > 0 ? (
+                    <span className="ml-2 rounded-md border border-gold/40 bg-gold/15 px-2 py-0.5 text-[11px] font-extrabold text-gold">
+                      -{comboPapasDiscountPct}% OFF
+                    </span>
+                  ) : null}
+                </legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFriesId(null)}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 text-left text-xs font-bold transition ${
+                      selectedFriesId === null
+                        ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                        : "border-navy-border bg-navy-elevated/50 text-celeste-soft hover:border-celeste/45"
+                    }`}
+                  >
+                    <span>Solo la burger</span>
+                    {selectedFriesId === null && <Check className="h-3.5 w-3.5 text-celeste" />}
+                  </button>
+
+                  {friesProducts.map((fries) => {
+                    const basePrice = fries.variants[0]?.price ?? 0;
+                    const comboPrice = getComboFriesPrice(fries);
+                    const isSelected = selectedFriesId === fries.id;
+
+                    return (
+                      <button
+                        key={fries.id}
+                        type="button"
+                        onClick={() => setSelectedFriesId(isSelected ? null : fries.id)}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                          isSelected
+                            ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                            : "border-navy-border bg-navy-elevated/50 text-celeste-soft hover:border-celeste/45"
+                        }`}
+                      >
+                        <span className="min-w-0 truncate font-bold text-[#F8FAFC]">
+                          + {fries.name}
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          {comboPapasDiscountPct > 0 && basePrice > comboPrice && (
+                            <span className="mr-1.5 text-[11px] text-celeste-soft/75 line-through">
+                              {formatARS(basePrice)}
+                            </span>
+                          )}
+                          <span className="font-extrabold text-gold">{formatARS(comboPrice)}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
             )}
 
             <div className="space-y-1.5">

@@ -18,6 +18,17 @@ export interface ProductVariant {
   compareAtPrice?: number | null;
 }
 
+export interface ComboComponentItem {
+  productId: string;
+  name: string;
+  category: ProductCategory;
+  bread: string | null;
+  variantId: string;
+  variantLabel: string;
+  patties: number;
+  quantity: number;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -27,6 +38,7 @@ export interface Product {
   description: string;
   image_url: string;
   variants: ProductVariant[];
+  combo_items?: ComboComponentItem[] | null;
   is_available: boolean;
   sort_order: number;
 }
@@ -39,6 +51,7 @@ export interface StoreSettings {
   transfer_alias: string;
   pickup_address: string;
   burgers_section_title: string;
+  combo_papas_discount_pct: number;
   categories: CategoryConfig[];
   schedule_label: string;
   closed_message: string;
@@ -61,11 +74,13 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   comment: string;
+  combo_items?: ComboComponentItem[] | null;
 }
 
 export interface Order {
   id: string;
   code: string;
+  source?: "web" | "pos";
   customer_name: string;
   customer_phone: string;
   fulfillment_type: FulfillmentType;
@@ -95,8 +110,14 @@ export interface CashClosureItemSummary {
 export interface CashClosureOrderDetail {
   code: string;
   customer_name: string;
+  customer_phone?: string;
   payment_method: PaymentMethod;
   fulfillment_type: FulfillmentType;
+  address?: string | null;
+  address_notes?: string | null;
+  subtotal?: number;
+  delivery_fee?: number;
+  cash_tendered?: number | null;
   total: number;
   created_at: string;
   items: OrderItem[];

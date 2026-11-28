@@ -3,6 +3,8 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
+  ArrowUp,
   Bell,
   BellOff,
   Check,
@@ -13,12 +15,14 @@ import {
   Lock,
   MapPin,
   MessageCircle,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
   Search,
   Settings,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Trash2,
   TrendingUp,
@@ -27,10 +31,11 @@ import {
   UtensilsCrossed,
   Wallet,
   X,
-  XCircle,
 } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { EarningsPanel } from "@/components/admin/EarningsPanel";
+import { EditOrderDialog } from "@/components/admin/EditOrderDialog";
+import { NewComboDialog } from "@/components/admin/NewComboDialog";
 import { NewDishDialog } from "@/components/admin/NewDishDialog";
 import { PosOrderDialog } from "@/components/admin/PosOrderDialog";
 import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
@@ -99,16 +104,20 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [ticketOrder, setTicketOrder] = useState<Order | null>(null);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
   const [busyOrderCode, setBusyOrderCode] = useState<string | null>(null);
   const [closeCashOpen, setCloseCashOpen] = useState(false);
   const [posOpen, setPosOpen] = useState(false);
 
-  const prevPendingCountRef = useRef<number>(
-    orders.filter((o) => o.status === "pending_wsp").length
-  );
+  // Registro de órdenes conocidas: evita sonar en cargas del gestor o retrocesos desde plancha
+  const seenOrderIdsRef = useRef<Set<string>>(new Set(initialState.orders.map((o) => o.id)));
 
   // Estado local del formulario de configuración
   const [deliveryFeeInput, setDeliveryFeeInput] = useState(String(settings.delivery_fee));
+  const [comboPapasPctInput, setComboPapasPctInput] = useState(
+    String(settings.combo_papas_discount_pct ?? 10)
+  );
   const [whatsappInput, setWhatsappInput] = useState(settings.whatsapp_number);
   const [aliasInput, setAliasInput] = useState(settings.transfer_alias);
   const [pickupInput, setPickupInput] = useState(settings.pickup_address);
@@ -180,15 +189,27 @@ export function AdminClient({ initialState }: AdminClientProps) {
   }, []);
 
   useEffect(() => {
-    const pendingNow = orders.filter((o) => o.status === "pending_wsp").length;
-    if (unlocked && soundEnabled && pendingNow > prevPendingCountRef.current) {
+    let hasNewCustomerOrder = false;
+    for (const order of orders) {
+      if (!seenOrderIdsRef.current.has(order.id)) {
+        seenOrderIdsRef.current.add(order.id);
+        if (
+          order.status === "pending_wsp" &&
+          !order.wsp_confirmed &&
+          order.source !== "pos"
+        ) {
+          hasNewCustomerOrder = true;
+        }
+      }
+    }
+    if (unlocked && soundEnabled && hasNewCustomerOrder) {
       playNewOrderChime();
     }
-    prevPendingCountRef.current = pendingNow;
   }, [orders, soundEnabled, unlocked]);
 
   useEffect(() => {
     setDeliveryFeeInput(String(settings.delivery_fee));
+    setComboPapasPctInput(String(settings.combo_papas_discount_pct ?? 10));
     setWhatsappInput(settings.whatsapp_number);
     setAliasInput(settings.transfer_alias);
     setPickupInput(settings.pickup_address);
@@ -197,6 +218,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setClosedMessageInput(settings.closed_message);
   }, [
     settings.delivery_fee,
+    settings.combo_papas_discount_pct,
     settings.whatsapp_number,
     settings.transfer_alias,
     settings.pickup_address,
@@ -316,6 +338,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       },
       body: JSON.stringify({
         delivery_fee: Number(deliveryFeeInput) || 0,
+        combo_papas_discount_pct: Math.max(0, Math.min(90, Number(comboPapasPctInput) || 0)),
         whatsapp_number: whatsappInput,
         transfer_alias: aliasInput,
         pickup_address: pickupInput,
@@ -383,6 +406,41 @@ export function AdminClient({ initialState }: AdminClientProps) {
     }
   };
 
+  const handleMoveCategory = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= categories.length) return;
+
+    const reordered = [...categories];
+    const [moved] = reordered.splice(index, 1);
+    reordered.splice(targetIndex, 0, moved);
+
+    setCatBusy(true);
+    setCatError(null);
+    try {
+      const res = await fetch("/api/categories", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
+        body: JSON.stringify({ orderedIds: reordered.map((c) => c.id) }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo cambiar el orden.");
+      }
+      await refresh();
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : "Error ordenando categorías.");
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
   const handleDeleteCategory = async (catId: string) => {
     setCatBusy(true);
     setCatError(null);
@@ -417,7 +475,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
       (o) =>
         o.code.toLowerCase().includes(q) ||
         o.customer_name.toLowerCase().includes(q) ||
-        o.customer_phone.toLowerCase().includes(q)
+        o.customer_phone.toLowerCase().includes(q) ||
+        (o.address && o.address.toLowerCase().includes(q))
     );
   }, [orders, searchQuery]);
 
@@ -429,7 +488,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const pendingOrders = filteredOrders.filter((o) => o.status === "pending_wsp");
   const preparingOrders = filteredOrders.filter((o) => o.status === "preparing");
   const deliveringOrders = filteredOrders.filter((o) => o.status === "delivering");
-  // Reducción de carga cognitiva: las comandas ya cerradas en caja desaparecen del Kanban
   const completedOrders = filteredOrders.filter((o) => o.status === "completed" && !o.closure_id);
   const unclosedDeliveredOrders = orders.filter(
     (o) => o.status === "completed" && !o.closure_id
@@ -525,7 +583,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Switch manual Abierto / Cerrado */}
             <button
               type="button"
               onClick={handleToggleStoreOpen}
@@ -638,7 +695,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar #CB o cliente..."
+                  placeholder="Buscar #CB, cliente o calle..."
                   className="w-full rounded-lg border border-navy-border bg-[#071426] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
                 />
               </div>
@@ -666,7 +723,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar código #CB o nombre..."
+                  placeholder="Buscar código #CB, nombre o calle..."
                   className="w-full rounded-xl border border-navy-border bg-[#0E213B] py-2 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
                 />
               </div>
@@ -751,7 +808,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         }
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
                         advanceLabel="Confirmar a cocina"
-                        onCancel={() => handleOrderStatus(order.code, "cancelled")}
+                        onEdit={() => setEditingOrder(order)}
+                        onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
                     ))
@@ -788,6 +846,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         revertLabel="Volver a Pendiente WSP/MOSTRADOR"
                         onAdvance={() => handleOrderStatus(order.code, "delivering")}
                         advanceLabel="Pasar a En reparto"
+                        onEdit={() => setEditingOrder(order)}
+                        onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
                     ))
@@ -824,6 +884,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         revertLabel="Volver a En preparación"
                         onAdvance={() => handleOrderStatus(order.code, "completed")}
                         advanceLabel="Marcar Entregado"
+                        onEdit={() => setEditingOrder(order)}
+                        onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
                     ))
@@ -871,6 +933,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         busy={busyOrderCode === order.code}
                         onRevert={() => handleOrderStatus(order.code, "delivering")}
                         revertLabel="Volver a En reparto"
+                        onEdit={() => setEditingOrder(order)}
+                        onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
                     ))
@@ -896,6 +960,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
             orders={orders}
             closures={cash_closures}
             onRequestCloseCash={() => setCloseCashOpen(true)}
+            onPrintOrder={(ord) => setTicketOrder(ord)}
           />
         )}
 
@@ -925,6 +990,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       step={100}
                       value={deliveryFeeInput}
                       onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-combo-papas"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Descuento en papas al sumar en combo 1 clic (%)
+                    </label>
+                    <input
+                      id="cfg-combo-papas"
+                      type="number"
+                      min={0}
+                      max={90}
+                      step={1}
+                      value={comboPapasPctInput}
+                      onChange={(e) => setComboPapasPctInput(e.target.value)}
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
                     />
                   </div>
@@ -962,22 +1046,22 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                     />
                   </div>
+                </div>
 
-                  <div>
-                    <label
-                      htmlFor="cfg-alias"
-                      className="mb-1 block text-xs font-bold text-celeste-soft"
-                    >
-                      Alias de Transferencia
-                    </label>
-                    <input
-                      id="cfg-alias"
-                      type="text"
-                      value={aliasInput}
-                      onChange={(e) => setAliasInput(e.target.value)}
-                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                    />
-                  </div>
+                <div>
+                  <label
+                    htmlFor="cfg-alias"
+                    className="mb-1 block text-xs font-bold text-celeste-soft"
+                  >
+                    Alias de Transferencia
+                  </label>
+                  <input
+                    id="cfg-alias"
+                    type="text"
+                    value={aliasInput}
+                    onChange={(e) => setAliasInput(e.target.value)}
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                  />
                 </div>
 
                 <div>
@@ -1071,7 +1155,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
               </form>
             </section>
 
-            {/* Gestor de Categorías */}
+            {/* Gestor de Categorías con orden arriba/abajo y borrado sin perder platos */}
             <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center gap-2 border-b border-navy-border pb-3">
                 <FolderPlus className="h-5 w-5 text-celeste" />
@@ -1080,13 +1164,13 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     Categorías de la carta
                   </h2>
                   <p className="text-xs text-celeste-soft">
-                    Hamburguesas es fija. Podés agregar o eliminar otras categorías (ej: Sánguches de Milanesa, Bebidas).
+                    Ordená las secciones con las flechas. Al quitar una categoría sus platos se conservan en Carta y Precios.
                   </p>
                 </div>
               </div>
 
               <div className="mt-4 space-y-2">
-                {categories.map((cat) => {
+                {categories.map((cat, index) => {
                   const dishCount = products.filter((p) => p.category === cat.id).length;
                   const confirming = confirmDeleteCatId === cat.id;
 
@@ -1095,21 +1179,48 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       key={cat.id}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5"
                     >
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-extrabold text-[#F8FAFC]">{cat.name}</span>
-                          {cat.is_system ? (
-                            <span className="rounded-md border border-celeste/40 bg-celeste/15 px-2 py-0.5 text-[10px] font-bold uppercase text-celeste">
-                              Fija
-                            </span>
-                          ) : null}
-                          <span className="rounded-md border border-navy-border bg-[#0E213B] px-2 py-0.5 text-[11px] font-semibold text-celeste-soft">
-                            {cat.pricing_mode === "single" ? "Precio único" : "Simple a Cuádruple"}
-                          </span>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex flex-col gap-1">
+                          <button
+                            type="button"
+                            disabled={catBusy || index === 0}
+                            onClick={() => void handleMoveCategory(index, -1)}
+                            aria-label={`Subir ${cat.name}`}
+                            title="Subir posición"
+                            className="flex h-6 w-6 items-center justify-center rounded border border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-35"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={catBusy || index === categories.length - 1}
+                            onClick={() => void handleMoveCategory(index, 1)}
+                            aria-label={`Bajar ${cat.name}`}
+                            title="Bajar posición"
+                            className="flex h-6 w-6 items-center justify-center rounded border border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-35"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
-                          {dishCount} {dishCount === 1 ? "plato cargado" : "platos cargados"}
-                        </p>
+
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-extrabold text-[#F8FAFC]">
+                              {cat.name}
+                            </span>
+                            {cat.is_system ? (
+                              <span className="rounded-md border border-celeste/40 bg-celeste/15 px-2 py-0.5 text-[10px] font-bold uppercase text-celeste">
+                                Fija
+                              </span>
+                            ) : null}
+                            <span className="rounded-md border border-navy-border bg-[#0E213B] px-2 py-0.5 text-[11px] font-semibold text-celeste-soft">
+                              {cat.pricing_mode === "single" ? "Precio único" : "Simple a Cuádruple"}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
+                            {dishCount} {dishCount === 1 ? "plato cargado" : "platos cargados"}
+                          </p>
+                        </div>
                       </div>
 
                       {!cat.is_system && (
@@ -1122,7 +1233,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                                 onClick={() => void handleDeleteCategory(cat.id)}
                                 className="rounded-lg border border-red-400/60 bg-red-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-red-100 hover:bg-red-500/30 disabled:opacity-50"
                               >
-                                Borrar ({dishCount} {dishCount === 1 ? "plato" : "platos"})
+                                Quitar categoría (conserva platos)
                               </button>
                               <button
                                 type="button"
@@ -1150,7 +1261,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 })}
               </div>
 
-              <form onSubmit={handleCreateCategory} className="mt-4 space-y-3 border-t border-navy-border pt-4">
+              <form
+                onSubmit={handleCreateCategory}
+                className="mt-4 space-y-3 border-t border-navy-border pt-4"
+              >
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
@@ -1222,6 +1336,28 @@ export function AdminClient({ initialState }: AdminClientProps) {
         onUnauthorized={handleUnauthorized}
       />
 
+      <EditOrderDialog
+        order={editingOrder}
+        products={products}
+        categories={categories}
+        settings={settings}
+        adminPin={adminPin}
+        onClose={() => setEditingOrder(null)}
+        onSaved={() => void refresh()}
+        onUnauthorized={handleUnauthorized}
+      />
+
+      <ConfirmDeleteOrderDialog
+        order={deletingOrder}
+        adminPin={adminPin}
+        onClose={() => setDeletingOrder(null)}
+        onDeleted={() => {
+          setDeletingOrder(null);
+          void refresh();
+        }}
+        onUnauthorized={handleUnauthorized}
+      />
+
       <CloseCashDialog
         open={closeCashOpen}
         orders={unclosedDeliveredOrders}
@@ -1254,7 +1390,8 @@ function OrderCard({
   revertLabel,
   onAdvance,
   advanceLabel,
-  onCancel,
+  onEdit,
+  onDelete,
   onPrint,
 }: {
   order: Order;
@@ -1264,7 +1401,8 @@ function OrderCard({
   revertLabel?: string;
   onAdvance?: () => void;
   advanceLabel?: string;
-  onCancel?: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
   onPrint: () => void;
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
@@ -1317,33 +1455,70 @@ function OrderCard({
           )}
         </div>
 
-        <div className="text-right tabular-nums">
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-celeste-soft">
-            <Clock className="h-3 w-3" />
-            {formatTimeAR(order.created_at)}
-          </span>
-          <p className="text-[11px] text-celeste-soft/80">{minutesAgo(order.created_at)}</p>
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="text-right tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-celeste-soft">
+              <Clock className="h-3 w-3" />
+              {formatTimeAR(order.created_at)}
+            </span>
+            <p className="text-[11px] text-celeste-soft/80">{minutesAgo(order.created_at)}</p>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onEdit}
+              title={`Editar pedido ${order.code}`}
+              aria-label={`Editar pedido ${order.code}`}
+              className="inline-flex items-center gap-1 rounded-md border border-navy-border bg-[#071426] px-2 py-1 text-[11px] font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
+            >
+              <Pencil className="h-3 w-3 text-celeste" />
+              Editar
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onDelete}
+              title={`Eliminar pedido ${order.code}`}
+              aria-label={`Eliminar pedido ${order.code}`}
+              className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-red-400/60 hover:text-red-300 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {order.fulfillment_type === "delivery" && order.address && (
-        <div className="mt-2 flex items-start gap-1.5 border-t border-navy-border/60 pt-2 text-xs text-celeste-soft">
+      {/* Bloque visible de Dirección de envío / Retiro en todos los estados */}
+      {order.fulfillment_type === "delivery" ? (
+        <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-celeste/45 bg-celeste/10 px-2.5 py-2 text-xs">
           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
           <div className="min-w-0">
-            <p className="font-semibold text-[#F8FAFC]">{order.address}</p>
-            {order.address_notes && <p className="text-[11px]">{order.address_notes}</p>}
+            <p className="font-bold text-[#F8FAFC]">
+              {order.address?.trim() || "Sin dirección cargada — tocá Editar"}
+            </p>
+            {order.address_notes?.trim() ? (
+              <p className="mt-0.5 text-[11px] text-celeste-soft">
+                Ref: {order.address_notes.trim()}
+              </p>
+            ) : null}
           </div>
+        </div>
+      ) : (
+        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-xs text-celeste-soft">
+          <Store className="h-3.5 w-3.5 shrink-0 text-celeste" />
+          <span>Retira en local / mostrador</span>
         </div>
       )}
 
       {/* Ítems y comentarios destacados */}
-      <ul className="mt-3 space-y-2 border-t border-navy-border/70 pt-2.5">
+      <ul className="mt-2.5 space-y-2 border-t border-navy-border/70 pt-2.5">
         {order.items.map((item, idx) => (
           <li key={`${item.productId}-${idx}`} className="text-xs">
             <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
               <span>
                 {item.quantity}x {item.name}{" "}
-                {item.patties > 0 && (
+                {!item.combo_items?.length && item.patties > 0 && (
                   <span className="text-celeste">({item.variantLabel})</span>
                 )}
               </span>
@@ -1351,6 +1526,16 @@ function OrderCard({
                 {formatARS(item.unitPrice * item.quantity)}
               </span>
             </div>
+            {item.combo_items?.length ? (
+              <p className="mt-0.5 text-[11px] text-celeste-soft">
+                {item.combo_items
+                  .map(
+                    (sub) =>
+                      `${sub.quantity * item.quantity}x ${sub.name}${sub.patties > 0 ? ` (${sub.variantLabel})` : ""}`
+                  )
+                  .join(" + ")}
+              </p>
+            ) : null}
             {item.comment.trim() && (
               <p className="mt-1 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
                 Comentario: {item.comment.trim()}
@@ -1430,20 +1615,148 @@ function OrderCard({
           <Printer className="h-3.5 w-3.5 text-celeste" />
           Comanda
         </button>
-
-        {onCancel && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-            aria-label={`Cancelar pedido ${order.code}`}
-            className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#071426] px-2.5 py-2 text-xs font-bold text-celeste-soft transition hover:border-red-400/60 hover:text-red-300"
-          >
-            <XCircle className="h-4 w-4" />
-          </button>
-        )}
       </div>
     </article>
+  );
+}
+
+function ConfirmDeleteOrderDialog({
+  order,
+  adminPin,
+  onClose,
+  onDeleted,
+  onUnauthorized,
+}: {
+  order: Order | null;
+  adminPin: string;
+  onClose: () => void;
+  onDeleted: () => void;
+  onUnauthorized: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [deleting, setDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (order) {
+      setErrorMsg(null);
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [order]);
+
+  // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+
+    const handleBackdropClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (isDialogContent) return;
+      dialog.close();
+    };
+
+    dialog.addEventListener("click", handleBackdropClick);
+    return () => dialog.removeEventListener("click", handleBackdropClick);
+  }, []);
+
+  const handleConfirm = async () => {
+    if (!order) return;
+    setDeleting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/orders/${order.code}`, {
+        method: "DELETE",
+        headers: {
+          "x-admin-pin": adminPin,
+        },
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo eliminar la comanda.");
+      }
+      onDeleted();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error al eliminar.");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: "any" } as Record<string, string>)}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-auto w-full max-w-md rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
+    >
+      {order && (
+        <div className="flex flex-col">
+          <div className="flex items-center justify-between border-b border-navy-border px-5 py-4">
+            <h2 id={titleId} className="text-base font-extrabold text-[#F8FAFC]">
+              Eliminar comanda <span className="font-mono text-gold">#{order.code}</span>
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar confirmación de borrado"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-navy-border bg-[#071426] text-[#F8FAFC] hover:border-celeste"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="space-y-3 px-5 py-4 text-xs text-celeste-soft">
+            <p>
+              ¿Seguro que querés eliminar definitivamente el pedido de{" "}
+              <strong className="text-[#F8FAFC]">{order.customer_name}</strong> por{" "}
+              <strong className="text-gold tabular-nums">{formatARS(order.total)}</strong>?
+            </p>
+            <p>Esta acción borra la comanda del tablero y no se puede deshacer.</p>
+
+            {errorMsg && (
+              <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 font-semibold text-red-100">
+                {errorMsg}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 border-t border-navy-border px-5 py-3.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-navy-border bg-[#071426] px-4 py-2.5 text-xs font-bold text-celeste-soft hover:text-[#F8FAFC]"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirm()}
+              className="rounded-xl border border-red-400/60 bg-red-500/25 px-4 py-2.5 text-xs font-extrabold text-red-100 hover:bg-red-500/35 disabled:opacity-50"
+            >
+              {deleting ? "Eliminando..." : "Sí, eliminar comanda"}
+            </button>
+          </div>
+        </div>
+      )}
+    </dialog>
   );
 }
 
@@ -1463,19 +1776,31 @@ function MenuEditor({
   const [drafts, setDrafts] = useState<Record<string, ProductVariant[]>>({});
   const [savedId, setSavedId] = useState<string | null>(null);
   const [newDishOpen, setNewDishOpen] = useState(false);
+  const [newComboOpen, setNewComboOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  const categoriesMap = useMemo(
-    () => new Map(categories.map((c) => [c.id, c.name])),
-    [categories]
+  const categoryIdSet = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+
+  const comboProducts = useMemo(
+    () => products.filter((p) => p.category === "combos"),
+    [products]
+  );
+
+  const uncategorizedProducts = useMemo(
+    () =>
+      products.filter(
+        (p) => p.category !== "combos" && !categoryIdSet.has(p.category)
+      ),
+    [products, categoryIdSet]
   );
 
   const visibleProducts = useMemo(() => {
     if (categoryFilter === "all") return products;
+    if (categoryFilter === "__uncategorized__") return uncategorizedProducts;
     return products.filter((p) => p.category === categoryFilter);
-  }, [products, categoryFilter]);
+  }, [products, categoryFilter, uncategorizedProducts]);
 
   const getVariants = (product: Product) => drafts[product.id] ?? product.variants;
 
@@ -1501,6 +1826,25 @@ function MenuEditor({
       return;
     }
     onSaved();
+  };
+
+  const handleChangeCategory = async (product: Product, nextCatId: string) => {
+    if (!nextCatId || nextCatId === product.category) return;
+    const res = await fetch(`/api/products/${product.id}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
+      body: JSON.stringify({ category: nextCatId }),
+    });
+    if (res.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (res.ok) {
+      onSaved();
+    }
   };
 
   const handleSavePrices = async (product: Product) => {
@@ -1551,21 +1895,32 @@ function MenuEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-extrabold text-[#F8FAFC]">
-            Control rápido de stock y precios ({products.length} productos)
+            Control rápido de stock, precios y combos ({products.length} ítems)
           </h2>
           <p className="text-xs text-celeste-soft">
-            Los cambios impactan en vivo en la tienda del cliente.
+            Los combos aparecen primeros en la tienda. Todos los cambios impactan en vivo.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setNewDishOpen(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
-        >
-          <Plus className="h-4 w-4" />
-          Cargar plato
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setNewComboOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-gold/55 bg-gold/15 px-4 py-2.5 text-xs font-extrabold text-gold transition hover:bg-gold hover:text-navy-deep"
+          >
+            <Sparkles className="h-4 w-4" />
+            Crear combo
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setNewDishOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
+          >
+            <Plus className="h-4 w-4" />
+            Cargar plato
+          </button>
+        </div>
       </div>
 
       {/* Filtro rápido por categoría */}
@@ -1581,6 +1936,21 @@ function MenuEditor({
         >
           Todas ({products.length})
         </button>
+
+        {comboProducts.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("combos")}
+            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+              categoryFilter === "combos"
+                ? "border-gold bg-gold/20 text-[#F8FAFC]"
+                : "border-navy-border bg-[#0E213B] text-gold hover:border-gold/50"
+            }`}
+          >
+            Combos ({comboProducts.length})
+          </button>
+        )}
+
         {categories.map((cat) => {
           const count = products.filter((p) => p.category === cat.id).length;
           return (
@@ -1598,12 +1968,27 @@ function MenuEditor({
             </button>
           );
         })}
+
+        {uncategorizedProducts.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("__uncategorized__")}
+            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+              categoryFilter === "__uncategorized__"
+                ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                : "border-amber-400/45 bg-amber-500/10 text-amber-200"
+            }`}
+          >
+            Sin categoría ({uncategorizedProducts.length})
+          </button>
+        )}
       </div>
 
       <div className="grid gap-3 md:grid-cols-2">
         {visibleProducts.map((product) => {
           const variants = getVariants(product);
-          const categoryLabel = categoriesMap.get(product.category) ?? product.category;
+          const isCombo = product.category === "combos";
+          const isOrphan = !isCombo && !categoryIdSet.has(product.category);
           const confirmingDelete = confirmDeleteId === product.id;
 
           return (
@@ -1611,7 +1996,7 @@ function MenuEditor({
               key={product.id}
               className="rounded-2xl border border-navy-border bg-[#0E213B] p-4"
             >
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <img
                     src={product.image_url}
@@ -1619,18 +2004,47 @@ function MenuEditor({
                     className="h-12 w-12 rounded-xl object-cover"
                   />
                   <div>
-                    <h3 className="text-sm font-extrabold text-[#F8FAFC]">{product.name}</h3>
-                    <p className="text-xs text-celeste-soft">
-                      {categoryLabel}
-                      {product.bread ? ` · ${product.bread}` : ""}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-sm font-extrabold text-[#F8FAFC]">{product.name}</h3>
+                      {isCombo && (
+                        <span className="rounded border border-gold/45 bg-gold/15 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-gold">
+                          Combo
+                        </span>
+                      )}
+                    </div>
+                    {isCombo ? (
+                      <p className="text-xs text-celeste-soft">{product.description}</p>
+                    ) : (
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Categoría de ${product.name}`}
+                          value={isOrphan ? "" : product.category}
+                          onChange={(e) => void handleChangeCategory(product, e.target.value)}
+                          className="rounded-lg border border-navy-border bg-[#071426] px-2 py-1 text-[11px] font-bold text-celeste-soft focus:border-celeste focus:outline-none"
+                        >
+                          {isOrphan && (
+                            <option value="" disabled>
+                              Sin categoría — asignar...
+                            </option>
+                          )}
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                        {product.bread ? (
+                          <span className="text-[11px] text-celeste-soft">· {product.bread}</span>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => void handleToggleAvailable(product)}
-                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
                     product.is_available
                       ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
                       : "border-red-400/45 bg-red-500/15 text-red-200"
@@ -1687,7 +2101,7 @@ function MenuEditor({
                       className="inline-flex items-center gap-1 rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-xs font-bold text-celeste-soft transition hover:border-red-400/60 hover:text-red-200"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      Borrar plato
+                      {isCombo ? "Borrar combo" : "Borrar plato"}
                     </button>
                   )}
                 </div>
@@ -1718,6 +2132,15 @@ function MenuEditor({
         categories={categories}
         adminPin={adminPin}
         onClose={() => setNewDishOpen(false)}
+        onCreated={onSaved}
+        onUnauthorized={onUnauthorized}
+      />
+
+      <NewComboDialog
+        open={newComboOpen}
+        products={products}
+        adminPin={adminPin}
+        onClose={() => setNewComboOpen(false)}
         onCreated={onSaved}
         onUnauthorized={onUnauthorized}
       />

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
-import { getAppState, getOrderByCode, updateOrderFields } from "@/lib/repository";
+import {
+  deleteOrder,
+  getAppState,
+  getOrderByCode,
+  updateOrderFields,
+  updateOrderFull,
+} from "@/lib/repository";
+import type { UpdateOrderFullInput } from "@/lib/repository";
 import type { OrderStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -74,6 +81,51 @@ export async function PATCH(
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Error actualizando pedido" },
       { status: 500 }
+    );
+  }
+}
+
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ code: string }> }
+) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
+  try {
+    const { code } = await params;
+    const body = (await request.json()) as UpdateOrderFullInput;
+    const order = await updateOrderFull(code, body);
+    if (!order) {
+      return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+    }
+    return NextResponse.json({ order });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "No se pudo guardar la edición" },
+      { status: 400 }
+    );
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ code: string }> }
+) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
+  try {
+    const { code } = await params;
+    const deleted = await deleteOrder(code);
+    if (!deleted) {
+      return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error eliminando pedido" },
+      { status: 400 }
     );
   }
 }

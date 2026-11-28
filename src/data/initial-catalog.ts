@@ -35,6 +35,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
   transfer_alias: "campeones.burger",
   pickup_address: "Santo Tomé — Consultar dirección por WSP",
   burgers_section_title: "Hamburguesas",
+  combo_papas_discount_pct: 10,
   categories: DEFAULT_CATEGORIES,
   schedule_label: "Miércoles a Domingos · 20:30 a 23:30 hs",
   closed_message: "Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!",

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, MapPin, Plus, ShoppingBag } from "lucide-react";
+import { Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ProductDialog } from "@/components/store/ProductDialog";
@@ -19,6 +19,22 @@ import type {
 
 interface StorefrontClientProps {
   initialState: AppStateSnapshot;
+}
+
+function normalizeCartComboFries(items: CartItem[]): CartItem[] {
+  const hasMainItem = items.some((i) => i.product.category !== "papas");
+  if (hasMainItem) return items;
+
+  return items.map((item) => {
+    if (item.variant.id !== "combo-papas") return item;
+    const regularVariant = item.product.variants[0];
+    if (!regularVariant) return item;
+    return {
+      ...item,
+      key: `${item.product.id}__${regularVariant.id}__${item.comment}`,
+      variant: regularVariant,
+    };
+  });
 }
 
 export function StorefrontClient({ initialState }: StorefrontClientProps) {
@@ -40,7 +56,12 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     return map;
   }, [products]);
 
+  const combos = useMemo(() => productsByCategory.get("combos") ?? [], [productsByCategory]);
   const refuerzos = useMemo(() => productsByCategory.get("refuerzos") ?? [], [productsByCategory]);
+  const availableFries = useMemo(
+    () => (productsByCategory.get("papas") ?? []).filter((p) => p.is_available),
+    [productsByCategory]
+  );
 
   const filterCategories = useMemo(
     () =>
@@ -79,14 +100,16 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
   const handleUpdateQty = (key: string, delta: number) => {
     setCart((prev) =>
-      prev
-        .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
-        .filter((item) => item.quantity > 0)
+      normalizeCartComboFries(
+        prev
+          .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
+          .filter((item) => item.quantity > 0)
+      )
     );
   };
 
   const handleRemoveItem = (key: string) => {
-    setCart((prev) => prev.filter((item) => item.key !== key));
+    setCart((prev) => normalizeCartComboFries(prev.filter((item) => item.key !== key)));
   };
 
   const handleOrderCreated = (order: Order) => {
@@ -145,7 +168,91 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           </div>
         )}
 
-        {/* Primer Viewport: Destacado Refuerzo del Mes */}
+        {/* PRIMERO EN LA TIENDA: Combos y Promos */}
+        {combos.length > 0 && (
+          <section id="combos" className="mb-6 scroll-mt-24">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
+                Combos y Promos
+              </h2>
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-gold">
+                <Sparkles className="h-3.5 w-3.5" />
+                Precio promocional
+              </span>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {combos.map((combo) => {
+                const v = combo.variants[0];
+                return (
+                  <article
+                    key={combo.id}
+                    className={`flex gap-3.5 rounded-2xl border p-3.5 shadow-lg transition ${
+                      combo.is_available
+                        ? "border-gold/45 bg-navy-surface hover:border-gold"
+                        : "border-navy-border/50 bg-navy-surface/50 opacity-60"
+                    }`}
+                  >
+                    <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-[#030914] sm:h-32 sm:w-32">
+                      <img
+                        src={combo.image_url}
+                        alt={combo.name}
+                        className="h-full w-full object-cover object-center"
+                      />
+                      <span className="absolute left-2 top-2 rounded-md bg-gold px-2 py-0.5 text-[10px] font-extrabold uppercase text-navy-deep">
+                        Promo
+                      </span>
+                    </div>
+
+                    <div className="flex min-w-0 flex-1 flex-col justify-between">
+                      <div>
+                        <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
+                          {combo.name}
+                        </h3>
+                        <p className="mt-1.5 text-xs leading-relaxed text-celeste-soft">
+                          {combo.description}
+                        </p>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between gap-2">
+                        <div className="flex items-baseline gap-1.5 tabular-nums">
+                          <span className="text-lg font-extrabold text-gold">
+                            {formatARS(v?.price ?? 0)}
+                          </span>
+                          {v?.compareAtPrice && v.compareAtPrice > v.price && (
+                            <span className="text-xs text-celeste-soft/75 line-through">
+                              {formatARS(v.compareAtPrice)}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!combo.is_available || !settings.is_open}
+                          onClick={() => setSelectedProduct(combo)}
+                          className="inline-flex items-center gap-1 rounded-xl bg-gold px-3.5 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
+                        >
+                          {!settings.is_open ? (
+                            "Cerrado"
+                          ) : combo.is_available ? (
+                            <>
+                              <Plus className="h-3.5 w-3.5" />
+                              Pedir Promo
+                            </>
+                          ) : (
+                            "Agotado"
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Destacado Refuerzo del Mes */}
         {featuredRefuerzo && (
           <section id="refuerzos" className="scroll-mt-24 space-y-3">
             {refuerzos.map((refuerzo, index) => (
@@ -226,12 +333,20 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         )}
 
         {/* Navegación rápida por categoría (sin Refuerzos) */}
-        {filterCategories.length > 0 && (
+        {(combos.length > 0 || filterCategories.length > 0) && (
           <nav
             aria-label="Categorías del menú"
             className="mt-4 border-y border-navy-border bg-navy-deep py-2.5"
           >
             <div className="flex flex-wrap items-center gap-2">
+              {combos.length > 0 && (
+                <a
+                  href="#combos"
+                  className="shrink-0 rounded-full border border-gold/45 bg-gold/15 px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:bg-gold/25"
+                >
+                  Combos ({combos.length})
+                </a>
+              )}
               {filterCategories.map((cat) => {
                 const count = productsByCategory.get(cat.id)?.length ?? 0;
                 const isMainBurgers = cat.id === "titulares";
@@ -463,6 +578,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
       <ProductDialog
         product={selectedProduct}
+        friesProducts={availableFries}
+        comboPapasDiscountPct={settings.combo_papas_discount_pct ?? 10}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
       />

@@ -9,6 +9,7 @@ create table if not exists public.store_settings (
   transfer_alias text not null default 'campeones.burger',
   pickup_address text not null default 'Santo Tomé — Consultar dirección por WSP',
   burgers_section_title text not null default 'Hamburguesas',
+  combo_papas_discount_pct integer not null default 10,
   categories jsonb,
   schedule_label text not null default 'Miércoles a Domingos · 20:30 a 23:30 hs',
   closed_message text not null default 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!',
@@ -18,6 +19,7 @@ create table if not exists public.store_settings (
 
 -- Migraciones idempotentes sobre store_settings
 alter table public.store_settings add column if not exists burgers_section_title text not null default 'Hamburguesas';
+alter table public.store_settings add column if not exists combo_papas_discount_pct integer not null default 10;
 alter table public.store_settings add column if not exists categories jsonb;
 alter table public.store_settings drop column if exists estimated_time;
 
@@ -30,16 +32,19 @@ create table if not exists public.products (
   description text not null,
   image_url text not null,
   variants jsonb not null,
+  combo_items jsonb,
   is_available boolean not null default true,
   sort_order integer not null default 0
 );
 
--- Habilita categorías dinámicas (elimina check fijo anterior si existe)
+-- Habilita categorías dinámicas y combos en products
 alter table public.products drop constraint if exists products_category_check;
+alter table public.products add column if not exists combo_items jsonb;
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
   code text unique not null,
+  source text not null default 'web',
   customer_name text not null,
   customer_phone text not null,
   fulfillment_type text not null check (fulfillment_type in ('delivery', 'pickup')),
@@ -60,6 +65,7 @@ create table if not exists public.orders (
 );
 
 -- Migraciones idempotentes sobre orders
+alter table public.orders add column if not exists source text not null default 'web';
 alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
 alter table public.orders add column if not exists closure_id text;
 
@@ -107,7 +113,7 @@ alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.cash_closures enable row level security;
 
--- Políticas de acceso (100% idempotentes)
+-- Políticas de acceso (100% idempotentes, incluyendo borrado de comandas)
 do $$
 begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public read settings') then
@@ -132,6 +138,9 @@ begin
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public update orders') then
     create policy "Public update orders" on public.orders for update using (true) with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public delete orders') then
+    create policy "Public delete orders" on public.orders for delete using (true);
   end if;
 
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'cash_closures' and policyname = 'Public read cash_closures') then
@@ -164,6 +173,6 @@ begin
 end $$;
 
 -- Seed inicial de configuración (solo si aún no existe la fila id = 1)
-insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, burgers_section_title, schedule_label, closed_message, admin_pin)
-values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', 'Hamburguesas', 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
+insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, burgers_section_title, combo_papas_discount_pct, schedule_label, closed_message, admin_pin)
+values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', 'Hamburguesas', 10, 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
 on conflict (id) do nothing;

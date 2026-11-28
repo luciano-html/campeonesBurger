@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { deleteProduct, updateProduct } from "@/lib/repository";
 import { sanitizeText } from "@/lib/security";
-import type { ProductVariant } from "@/types/domain";
+import type { ProductCategory, ProductVariant } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -18,11 +18,20 @@ export async function PATCH(
     const body = (await request.json()) as {
       is_available?: boolean;
       variants?: ProductVariant[];
+      category?: ProductCategory;
     };
 
-    const patch: { is_available?: boolean; variants?: ProductVariant[] } = {};
+    const patch: {
+      is_available?: boolean;
+      variants?: ProductVariant[];
+      category?: ProductCategory;
+    } = {};
+
     if (typeof body.is_available === "boolean") {
       patch.is_available = body.is_available;
+    }
+    if (typeof body.category === "string" && body.category.trim()) {
+      patch.category = sanitizeText(body.category, 60);
     }
     if (Array.isArray(body.variants)) {
       patch.variants = body.variants
@@ -30,7 +39,7 @@ export async function PATCH(
         .map((v) => ({
           id: sanitizeText(v.id, 30) || "unico",
           label: sanitizeText(v.label, 30) || "Precio",
-          patties: Math.max(0, Math.min(8, Math.floor(Number(v.patties) || 0))),
+          patties: Math.max(0, Math.min(20, Math.floor(Number(v.patties) || 0))),
           price: Math.round(v.price),
           compareAtPrice: v.compareAtPrice ?? null,
         }));

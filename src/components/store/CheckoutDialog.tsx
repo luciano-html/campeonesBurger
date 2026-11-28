@@ -110,6 +110,7 @@ export function CheckoutDialog({
 
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
   const changeAmount = parsedCash > total ? parsedCash - total : 0;
+  const isCashValid = paymentMethod !== "cash" || parsedCash >= total;
 
   const handleCopyAlias = async () => {
     try {
@@ -150,6 +151,10 @@ export function CheckoutDialog({
     }
     if (cart.length === 0) {
       setErrorMsg("Agregá al menos un producto al pedido.");
+      return;
+    }
+    if (paymentMethod === "cash" && parsedCash < total) {
+      setErrorMsg(`El monto en efectivo debe ser mayor o igual al total (${formatARS(total)}).`);
       return;
     }
 
@@ -488,22 +493,35 @@ export function CheckoutDialog({
                     htmlFor={cashId}
                     className="mb-1 block text-xs font-bold text-celeste-soft"
                   >
-                    ¿Con cuánto pagás? (opcional, para llevar vuelto)
+                    ¿Con cuánto pagás? (obligatorio · mínimo {formatARS(total)})
                   </label>
                   <input
                     id={cashId}
                     type="text"
                     inputMode="numeric"
                     enterKeyHint="done"
+                    required
                     value={cashTendered}
                     onChange={(e) => setCashTendered(e.target.value)}
                     onKeyDown={handleFieldKeyDown}
-                    placeholder="Ej: 20000"
+                    placeholder={`Ej: ${total}`}
                     className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none tabular-nums"
                   />
-                  {changeAmount > 0 && (
+                  {cashTendered.trim() === "" ? (
+                    <p className="mt-1 text-xs text-celeste-soft tabular-nums">
+                      Ingresá con cuánto abonás ({formatARS(total)} si pagás justo).
+                    </p>
+                  ) : parsedCash < total ? (
+                    <p className="mt-1 text-xs font-semibold text-red-300 tabular-nums">
+                      El monto debe ser mayor o igual al total ({formatARS(total)}).
+                    </p>
+                  ) : changeAmount > 0 ? (
                     <p className="mt-1 text-xs font-semibold text-emerald-300 tabular-nums">
                       Vuelto estimado: {formatARS(changeAmount)}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs font-semibold text-emerald-300 tabular-nums">
+                      Pago justo confirmado ({formatARS(total)}).
                     </p>
                   )}
                 </div>
@@ -537,7 +555,7 @@ export function CheckoutDialog({
 
             <button
               type="submit"
-              disabled={submitting || cart.length === 0 || !settings.is_open}
+              disabled={submitting || cart.length === 0 || !settings.is_open || !isCashValid}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-gold px-4 py-3.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:opacity-50 tabular-nums"
             >
               <Send className="h-4 w-4" />

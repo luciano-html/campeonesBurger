@@ -115,9 +115,15 @@ export function PosOrderDialog({
     });
   }, [products, categoryFilter, query]);
 
-  const categoriesMap = useMemo(
-    () => new Map(categories.map((c) => [c.id, c.name])),
-    [categories]
+  const categoriesMap = useMemo(() => {
+    const map = new Map(categories.map((c) => [c.id, c.name]));
+    map.set("combos", "Combos y Promos");
+    return map;
+  }, [categories]);
+
+  const hasCombos = useMemo(
+    () => products.some((p) => p.category === "combos" && p.is_available),
+    [products]
   );
 
   const addOne = (product: Product, variant: ProductVariant) => {
@@ -324,6 +330,19 @@ export function PosOrderDialog({
               >
                 Todas
               </button>
+              {hasCombos && (
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter("combos")}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                    categoryFilter === "combos"
+                      ? "border-gold bg-gold/20 text-[#F8FAFC]"
+                      : "border-navy-border bg-[#071426] text-celeste-soft hover:border-gold/50"
+                  }`}
+                >
+                  Combos
+                </button>
+              )}
               {categories.map((cat) => (
                 <button
                   key={cat.id}

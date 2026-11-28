@@ -12,7 +12,8 @@ Este documento define el **corte funcional del MVP Demo** (lo mínimo indispensa
   - **10 Burgers Titulares** en variantes **Simple / Doble / Triple / Cuádruple** (precio vigente + precio anterior tachado): *Toro Martínez, Rodrigo DP, Julián Álvarez, Leyenda, Leandro Paredes, Dibu Martínez, Fideo Di María, Diegote, Enzo Fernández* y *Ángel 2.0*.
   - **Refuerzos:** *Nico Paz* (variantes **Simple / Doble**).
   - **Bandejas de Papas:** *Papas fritas*, *Papas con cheddar* y *Papas cheddar y bacon*.
-- **Personalización simple en el MVP:** Selección de tamaño (**Doble / Triple / Cuádruple**) y **caja de texto libre para Comentarios** *(sin chips para quitar ingredientes ni extras pagos en esta primera versión)*.
+- **Personalización simple + Papas en Combo (1 clic):** Selección de tamaño (**Simple / Doble / Triple / Cuádruple**), opción en 1 clic dentro del modal de cada burger para **sumar bandeja de papas con descuento de combo** y **caja de texto libre para Comentarios**.
+- **Combos y Promos destacados:** Creación de combos/promos (por porcentaje o precio fijo) desde el panel, mostrados **primeros** en la tienda del cliente.
 - **Carrito y Checkout en 1 pantalla:**
   - Modalidad **Delivery en Santo Tomé** (tarifa plana inicial editable de \$2.000) o **Retiro en local**.
   - Medio de pago: **Transferencia** (botón para copiar Alias) o **Efectivo**.
@@ -37,8 +38,7 @@ Este documento define el **corte funcional del MVP Demo** (lo mínimo indispensa
 ### A. Personalización estructurada de ingredientes y extras pagos
 - **Chips para sacar ingredientes específicos** (*Sin cebolla, Sin pepinillos, Sin lechuga, Sin tomate, Sin salsa*) — *en el MVP se resuelve únicamente con la textbox libre de **Comentarios***.
 - **Adicionales pagos por unidad:** Extra medallón smash, Extra cheddar, Extra bacon, Dips individuales de *Salsa Tasty*, *Salsa Big Campeones* o *Ahumada*.
-- **Armado de Combos en 1 clic:** Opción dentro del modal de cada burger para sumar papas + bebida con precio promocional de combo.
-- **Catálogo de bebidas** (cervezas, gaseosas, aguas) con control de stock por envase.
+- **Bebidas en combo y catálogo de bebidas** (cervezas, gaseosas, aguas) con control de stock por envase.
 
 ### B. Motor de Promociones, Cupones y Gamificación
 - **Promociones programadas por día de la semana:** Activación automática según calendario, por ejemplo *"Jueves de Campeones: 2x Leandro Dobles a \$25.999"*.

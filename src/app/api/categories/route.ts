@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
-import { createCategory } from "@/lib/repository";
+import { createCategory, reorderCategories } from "@/lib/repository";
 import { sanitizeText } from "@/lib/security";
 import type { CategoryPricingMode } from "@/types/domain";
 
@@ -27,6 +27,25 @@ export async function POST(request: Request) {
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "No se pudo crear la categoría" },
+      { status: 400 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
+  try {
+    const body = (await request.json()) as { orderedIds?: string[] };
+    if (!Array.isArray(body.orderedIds) || body.orderedIds.length === 0) {
+      return NextResponse.json({ error: "Orden de categorías inválido." }, { status: 400 });
+    }
+    const categories = await reorderCategories(body.orderedIds);
+    return NextResponse.json({ categories });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "No se pudo reordenar categorías" },
       { status: 400 }
     );
   }

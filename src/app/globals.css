@@ -96,6 +96,10 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 
+#thermal-ticket-print-root {
+  display: none;
+}
+
 /* Comanda térmica 80mm para el planchero */
 @media print {
   @page {
@@ -103,30 +107,25 @@ dialog::backdrop {
     margin: 4mm;
   }
 
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
 
-  body > * {
+  body > *:not(#thermal-ticket-print-root) {
     display: none !important;
   }
 
-  #thermal-ticket-portal,
-  #thermal-ticket-portal * {
-    visibility: visible !important;
-  }
-
-  #thermal-ticket-portal {
+  #thermal-ticket-print-root {
     display: block !important;
-    position: static !important;
     width: 72mm !important;
     margin: 0 auto !important;
     padding: 0 !important;
     background: #ffffff !important;
     color: #000000 !important;
-    box-shadow: none !important;
-    border: none !important;
   }
 
   .no-print {

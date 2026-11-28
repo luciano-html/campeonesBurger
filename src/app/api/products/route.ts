@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { createProduct } from "@/lib/repository";
 import { sanitizeText } from "@/lib/security";
-import type { ProductCategory, ProductVariant } from "@/types/domain";
+import type { ComboComponentItem, ProductCategory, ProductVariant } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +18,7 @@ export async function POST(request: Request) {
       description?: string;
       imageDataUrl?: string | null;
       variants?: ProductVariant[];
+      combo_items?: ComboComponentItem[] | null;
     };
 
     const name = sanitizeText(body.name, 80);
@@ -25,14 +26,14 @@ export async function POST(request: Request) {
     const description = sanitizeText(body.description, 400);
 
     if (!name) {
-      return NextResponse.json({ error: "Ingresá el nombre del plato." }, { status: 400 });
+      return NextResponse.json({ error: "Ingresá el nombre del plato o combo." }, { status: 400 });
     }
     if (!category) {
       return NextResponse.json({ error: "Categoría inválida." }, { status: 400 });
     }
     if (!description) {
       return NextResponse.json(
-        { error: "Ingresá los ingredientes o descripción del plato." },
+        { error: "Ingresá los ingredientes o descripción." },
         { status: 400 }
       );
     }
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
       .map((v) => ({
         id: sanitizeText(v.id, 30) || "unico",
         label: sanitizeText(v.label, 30) || "Precio",
-        patties: Math.max(0, Math.min(8, Math.floor(Number(v.patties) || 0))),
+        patties: Math.max(0, Math.min(20, Math.floor(Number(v.patties) || 0))),
         price: Math.round(v.price),
         compareAtPrice: v.compareAtPrice ?? null,
       }));
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
       description,
       imageDataUrl: body.imageDataUrl || null,
       variants,
+      combo_items: Array.isArray(body.combo_items) ? body.combo_items : null,
     });
 
     return NextResponse.json({ product }, { status: 201 });
