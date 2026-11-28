@@ -1,0 +1,1273 @@
+"use client";
+
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  Bell,
+  BellOff,
+  Check,
+  ChefHat,
+  Clock,
+  ExternalLink,
+  Lock,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  Store,
+  TrendingUp,
+  Truck,
+  Undo2,
+  UtensilsCrossed,
+  Wallet,
+  X,
+  XCircle,
+} from "lucide-react";
+import { CampeonesEmblem } from "@/components/CampeonesEmblem";
+import { EarningsPanel } from "@/components/admin/EarningsPanel";
+import { NewDishDialog } from "@/components/admin/NewDishDialog";
+import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
+import { useAppState } from "@/hooks/useAppState";
+import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
+import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
+import type { AppStateSnapshot, Order, OrderStatus, Product, ProductVariant } from "@/types/domain";
+
+interface AdminClientProps {
+  initialState: AppStateSnapshot;
+}
+
+const PIN_SESSION_KEY = "cb_admin_unlocked_v1";
+
+function playNewOrderChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.26);
+    });
+  } catch {
+    // El navegador bloquea audio si aún no hubo interacción del usuario
+  }
+}
+
+export function AdminClient({ initialState }: AdminClientProps) {
+  const { state, setState, refresh } = useAppState(initialState);
+  const { settings, products, orders, cash_closures, mode } = state;
+
+  const [unlocked, setUnlocked] = useState(false);
+  const [pinInput, setPinInput] = useState("");
+  const [pinError, setPinError] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<"orders" | "menu" | "earnings" | "settings">(
+    "orders"
+  );
+  const [mobileColumn, setMobileColumn] = useState<
+    "pending_wsp" | "preparing" | "delivering" | "completed"
+  >("pending_wsp");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [ticketOrder, setTicketOrder] = useState<Order | null>(null);
+  const [busyOrderCode, setBusyOrderCode] = useState<string | null>(null);
+  const [closeCashOpen, setCloseCashOpen] = useState(false);
+
+  const prevPendingCountRef = useRef<number>(
+    orders.filter((o) => o.status === "pending_wsp").length
+  );
+
+  // Estado local del formulario de configuración
+  const [deliveryFeeInput, setDeliveryFeeInput] = useState(String(settings.delivery_fee));
+  const [whatsappInput, setWhatsappInput] = useState(settings.whatsapp_number);
+  const [aliasInput, setAliasInput] = useState(settings.transfer_alias);
+  const [pickupInput, setPickupInput] = useState(settings.pickup_address);
+  const [etaInput, setEtaInput] = useState(settings.estimated_time);
+  const [closedMessageInput, setClosedMessageInput] = useState(settings.closed_message);
+  const [pinConfigInput, setPinConfigInput] = useState(settings.admin_pin);
+  const [settingsSaved, setSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
+        setUnlocked(true);
+      }
+    } catch {
+      // Ignora storage error
+    }
+  }, []);
+
+  useEffect(() => {
+    const pendingNow = orders.filter((o) => o.status === "pending_wsp").length;
+    if (unlocked && soundEnabled && pendingNow > prevPendingCountRef.current) {
+      playNewOrderChime();
+    }
+    prevPendingCountRef.current = pendingNow;
+  }, [orders, soundEnabled, unlocked]);
+
+  useEffect(() => {
+    setDeliveryFeeInput(String(settings.delivery_fee));
+    setWhatsappInput(settings.whatsapp_number);
+    setAliasInput(settings.transfer_alias);
+    setPickupInput(settings.pickup_address);
+    setEtaInput(settings.estimated_time);
+    setClosedMessageInput(settings.closed_message);
+    setPinConfigInput(settings.admin_pin);
+  }, [
+    settings.delivery_fee,
+    settings.whatsapp_number,
+    settings.transfer_alias,
+    settings.pickup_address,
+    settings.estimated_time,
+    settings.closed_message,
+    settings.admin_pin,
+  ]);
+
+  const handleUnlock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === settings.admin_pin) {
+      setUnlocked(true);
+      setPinError(false);
+      try {
+        window.sessionStorage.setItem(PIN_SESSION_KEY, "1");
+      } catch {
+        // Ignora
+      }
+    } else {
+      setPinError(true);
+    }
+  };
+
+  const handleToggleStoreOpen = async () => {
+    const nextOpen = !settings.is_open;
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, is_open: nextOpen },
+    }));
+    await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_open: nextOpen }),
+    });
+    void refresh();
+  };
+
+  const handleOrderStatus = async (code: string, status: OrderStatus) => {
+    setBusyOrderCode(code);
+    try {
+      const res = await fetch(`/api/orders/${code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) {
+        await refresh();
+      }
+    } finally {
+      setBusyOrderCode(null);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        delivery_fee: Number(deliveryFeeInput) || 0,
+        whatsapp_number: whatsappInput,
+        transfer_alias: aliasInput,
+        pickup_address: pickupInput,
+        estimated_time: etaInput,
+        closed_message: closedMessageInput,
+        admin_pin: pinConfigInput,
+      }),
+    });
+    if (res.ok) {
+      setSettingsSaved(true);
+      void refresh();
+      window.setTimeout(() => setSettingsSaved(false), 2500);
+    }
+  };
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return orders;
+    return orders.filter(
+      (o) =>
+        o.code.toLowerCase().includes(q) ||
+        o.customer_name.toLowerCase().includes(q) ||
+        o.customer_phone.toLowerCase().includes(q)
+    );
+  }, [orders, searchQuery]);
+
+  const pendingOrders = filteredOrders.filter((o) => o.status === "pending_wsp");
+  const preparingOrders = filteredOrders.filter((o) => o.status === "preparing");
+  const deliveringOrders = filteredOrders.filter((o) => o.status === "delivering");
+  const completedOrders = filteredOrders.filter((o) => o.status === "completed");
+  const unclosedDeliveredOrders = orders.filter(
+    (o) => o.status === "completed" && !o.closure_id
+  );
+  const unclosedTotal = unclosedDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+
+  if (!unlocked) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#071426] px-4 text-[#F8FAFC]">
+        <form
+          onSubmit={handleUnlock}
+          className="w-full max-w-sm rounded-2xl border border-navy-border bg-[#0E213B] p-6 shadow-2xl"
+        >
+          <div className="flex items-center gap-3">
+            <CampeonesEmblem className="h-11 w-11 shrink-0" />
+            <div>
+              <h1 className="text-lg font-extrabold text-[#F8FAFC]">Sistema de Gestión</h1>
+              <p className="text-xs text-celeste-soft">Campeones Burger · Santo Tomé</p>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-2">
+            <label htmlFor="admin-pin-input" className="block text-xs font-bold text-celeste-soft">
+              PIN de acceso empleado
+            </label>
+            <div className="relative">
+              <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-celeste" />
+              <input
+                id="admin-pin-input"
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  setPinError(false);
+                }}
+                placeholder="Ingresá el PIN"
+                className="w-full rounded-xl border border-navy-border bg-[#071426] py-2.5 pl-10 pr-3.5 font-mono text-base tracking-widest text-[#F8FAFC] focus:border-celeste focus:outline-none"
+              />
+            </div>
+            {pinError && (
+              <p className="text-xs font-semibold text-red-300">PIN incorrecto. Probá de nuevo.</p>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            className="mt-5 w-full rounded-xl bg-gold py-3 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover"
+          >
+            Entrar al panel
+          </button>
+
+          <Link
+            href="/"
+            className="mt-3 block text-center text-xs font-semibold text-celeste-soft hover:text-[#F8FAFC]"
+          >
+            Volver a la tienda del cliente
+          </Link>
+        </form>
+      </main>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#071426] text-[#F8FAFC]">
+      {/* Barra superior operativa */}
+      <header className="sticky top-0 z-30 border-b border-navy-border bg-[#0A192F]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <CampeonesEmblem className="h-9 w-9 shrink-0" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-extrabold tracking-tight text-[#F8FAFC] sm:text-lg">
+                  Campeones Burger · Gestión
+                </h1>
+                <span className="rounded-md border border-navy-border bg-[#0E213B] px-2 py-0.5 text-[11px] font-semibold text-celeste-soft">
+                  {mode === "supabase" ? "En línea" : "Local"}
+                </span>
+              </div>
+              <p className="text-xs text-celeste-soft tabular-nums">
+                Envío Santo Tomé: {formatARS(settings.delivery_fee)} · {settings.estimated_time}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Switch manual Abierto / Cerrado */}
+            <button
+              type="button"
+              onClick={handleToggleStoreOpen}
+              className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
+                settings.is_open
+                  ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                  : "border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25"
+              }`}
+            >
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  settings.is_open ? "bg-emerald-400" : "bg-red-400"
+                }`}
+              />
+              {settings.is_open ? "Local Abierto" : "Local Cerrado"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              aria-label={soundEnabled ? "Silenciar alertas" : "Activar sonido de alertas"}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2 text-xs font-bold text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
+            >
+              {soundEnabled ? (
+                <Bell className="h-4 w-4 text-gold" />
+              ) : (
+                <BellOff className="h-4 w-4 text-celeste-soft" />
+              )}
+              <span className="hidden sm:inline">{soundEnabled ? "Sonido ON" : "Silencio"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              aria-label="Actualizar ahora"
+              className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#0E213B] p-2 text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
+            >
+              <RefreshCw className="h-4 w-4" />
+            </button>
+
+            <Link
+              href="/"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-celeste/40 bg-celeste/15 px-3 py-2 text-xs font-extrabold text-[#F8FAFC] hover:bg-celeste/25"
+            >
+              <ExternalLink className="h-3.5 w-3.5 text-celeste" />
+              <span>Abrir Tienda</span>
+            </Link>
+          </div>
+        </div>
+
+        {/* Navegación por secciones */}
+        <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-3 border-t border-navy-border/60 px-4">
+          <nav aria-label="Secciones de gestión" className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab("orders")}
+              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                activeTab === "orders"
+                  ? "border-gold text-[#F8FAFC]"
+                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+              }`}
+            >
+              <ChefHat className="h-3.5 w-3.5" />
+              Pedidos ({orders.filter((o) => o.status !== "cancelled").length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("menu")}
+              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                activeTab === "menu"
+                  ? "border-gold text-[#F8FAFC]"
+                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+              }`}
+            >
+              <UtensilsCrossed className="h-3.5 w-3.5" />
+              Carta y Precios
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("earnings")}
+              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                activeTab === "earnings"
+                  ? "border-gold text-[#F8FAFC]"
+                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+              }`}
+            >
+              <TrendingUp className="h-3.5 w-3.5" />
+              Ganancias
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("settings")}
+              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                activeTab === "settings"
+                  ? "border-gold text-[#F8FAFC]"
+                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+              }`}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              Configuración
+            </button>
+          </nav>
+
+          {activeTab === "orders" && (
+            <div className="relative hidden w-64 sm:block">
+              <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-celeste-soft" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar #CB o cliente..."
+                className="w-full rounded-lg border border-navy-border bg-[#071426] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1520px] px-4 py-5">
+        {activeTab === "orders" && (
+          <div className="space-y-4">
+            {/* Buscador en mobile + selector de columna */}
+            <div className="space-y-3 lg:hidden">
+              <div className="relative sm:hidden">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-celeste-soft" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar código #CB o nombre..."
+                  className="w-full rounded-xl border border-navy-border bg-[#0E213B] py-2 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-4 gap-1 rounded-xl border border-navy-border bg-[#0E213B] p-1">
+                <button
+                  type="button"
+                  onClick={() => setMobileColumn("pending_wsp")}
+                  className={`rounded-lg py-2 text-[11px] font-bold ${
+                    mobileColumn === "pending_wsp"
+                      ? "bg-amber-400 text-navy-deep"
+                      : "text-celeste-soft"
+                  }`}
+                >
+                  Pend. ({pendingOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileColumn("preparing")}
+                  className={`rounded-lg py-2 text-[11px] font-bold ${
+                    mobileColumn === "preparing"
+                      ? "bg-celeste text-navy-deep"
+                      : "text-celeste-soft"
+                  }`}
+                >
+                  Cocina ({preparingOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileColumn("delivering")}
+                  className={`rounded-lg py-2 text-[11px] font-bold ${
+                    mobileColumn === "delivering"
+                      ? "bg-sky-300 text-navy-deep"
+                      : "text-celeste-soft"
+                  }`}
+                >
+                  Reparto ({deliveringOrders.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileColumn("completed")}
+                  className={`rounded-lg py-2 text-[11px] font-bold ${
+                    mobileColumn === "completed"
+                      ? "bg-emerald-400 text-navy-deep"
+                      : "text-celeste-soft"
+                  }`}
+                >
+                  Entreg. ({completedOrders.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Tablero 4 columnas */}
+            <div className="grid gap-3.5 lg:grid-cols-4">
+              {/* Columna 1: Pendiente WSP */}
+              <section
+                className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
+                  mobileColumn !== "pending_wsp" ? "hidden lg:block" : ""
+                }`}
+              >
+                <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
+                  <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
+                    <span className="h-2 w-2 rounded-full bg-amber-400" />
+                    Pendiente WSP
+                  </h2>
+                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                    {pendingOrders.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                  {pendingOrders.length === 0 ? (
+                    <EmptyColumn text="Sin pedidos esperando WhatsApp." />
+                  ) : (
+                    pendingOrders.map((order) => (
+                      <OrderCard
+                        key={order.id}
+                        order={order}
+                        busy={busyOrderCode === order.code}
+                        onAdvance={() => handleOrderStatus(order.code, "preparing")}
+                        advanceLabel="Confirmar a cocina"
+                        onCancel={() => handleOrderStatus(order.code, "cancelled")}
+                        onPrint={() => setTicketOrder(order)}
+                      />
+                    ))
+                  )}
+                </div>
+              </section>
+
+              {/* Columna 2: En preparación */}
+              <section
+                className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
+                  mobileColumn !== "preparing" ? "hidden lg:block" : ""
+                }`}
+              >
+                <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
+                  <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
+                    <span className="h-2 w-2 rounded-full bg-celeste" />
+                    En preparación
+                  </h2>
+                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                    {preparingOrders.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                  {preparingOrders.length === 0 ? (
+                    <EmptyColumn text="La plancha está libre." />
+                  ) : (
+                    preparingOrders.map((order) => (
+                      <OrderCard
+                        key={order.id}
+                        order={order}
+                        busy={busyOrderCode === order.code}
+                        onRevert={() => handleOrderStatus(order.code, "pending_wsp")}
+                        revertLabel="Volver a Pendiente WSP"
+                        onAdvance={() => handleOrderStatus(order.code, "delivering")}
+                        advanceLabel="Pasar a En reparto"
+                        onPrint={() => setTicketOrder(order)}
+                      />
+                    ))
+                  )}
+                </div>
+              </section>
+
+              {/* Columna 3: En reparto */}
+              <section
+                className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
+                  mobileColumn !== "delivering" ? "hidden lg:block" : ""
+                }`}
+              >
+                <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
+                  <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
+                    <span className="h-2 w-2 rounded-full bg-sky-300" />
+                    En reparto
+                  </h2>
+                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                    {deliveringOrders.length}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                  {deliveringOrders.length === 0 ? (
+                    <EmptyColumn text="Sin pedidos en viaje." />
+                  ) : (
+                    deliveringOrders.map((order) => (
+                      <OrderCard
+                        key={order.id}
+                        order={order}
+                        busy={busyOrderCode === order.code}
+                        onRevert={() => handleOrderStatus(order.code, "preparing")}
+                        revertLabel="Volver a En preparación"
+                        onAdvance={() => handleOrderStatus(order.code, "completed")}
+                        advanceLabel="Marcar Entregado"
+                        onPrint={() => setTicketOrder(order)}
+                      />
+                    ))
+                  )}
+                </div>
+              </section>
+
+              {/* Columna 4: Entregado */}
+              <section
+                className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
+                  mobileColumn !== "completed" ? "hidden lg:block" : ""
+                }`}
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-navy-border pb-2">
+                  <div className="flex items-center gap-2">
+                    <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
+                      <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                      Entregado
+                    </h2>
+                    <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                      {completedOrders.length}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={unclosedDeliveredOrders.length === 0}
+                    onClick={() => setCloseCashOpen(true)}
+                    title="Cerrar caja con los pedidos entregados acumulados"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-gold px-2.5 py-1 text-[11px] font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:opacity-45 tabular-nums"
+                  >
+                    <Wallet className="h-3.5 w-3.5" />
+                    Cerrar caja · {formatARS(unclosedTotal)}
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                  {completedOrders.length === 0 ? (
+                    <EmptyColumn text="Sin pedidos entregados en este turno." />
+                  ) : (
+                    completedOrders.map((order) => (
+                      <OrderCard
+                        key={order.id}
+                        order={order}
+                        busy={busyOrderCode === order.code}
+                        onRevert={() => handleOrderStatus(order.code, "delivering")}
+                        revertLabel="Volver a En reparto"
+                        onPrint={() => setTicketOrder(order)}
+                      />
+                    ))
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "menu" && (
+          <MenuEditor products={products} onSaved={() => void refresh()} />
+        )}
+
+        {activeTab === "earnings" && (
+          <EarningsPanel
+            orders={orders}
+            closures={cash_closures}
+            onRequestCloseCash={() => setCloseCashOpen(true)}
+          />
+        )}
+
+        {activeTab === "settings" && (
+          <section className="mx-auto max-w-2xl rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+            <div className="flex items-center gap-2 border-b border-navy-border pb-3">
+              <SlidersHorizontal className="h-5 w-5 text-celeste" />
+              <h2 className="text-lg font-extrabold text-[#F8FAFC]">
+                Configuración del local
+              </h2>
+            </div>
+
+            <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="cfg-delivery" className="mb-1 block text-xs font-bold text-celeste-soft">
+                    Tarifa fija Delivery Santo Tomé (ARS)
+                  </label>
+                  <input
+                    id="cfg-delivery"
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={deliveryFeeInput}
+                    onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-eta" className="mb-1 block text-xs font-bold text-celeste-soft">
+                    Demora estimada mostrada al cliente
+                  </label>
+                  <input
+                    id="cfg-eta"
+                    type="text"
+                    value={etaInput}
+                    onChange={(e) => setEtaInput(e.target.value)}
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-wsp" className="mb-1 block text-xs font-bold text-celeste-soft">
+                    Número WhatsApp receptor (sin +)
+                  </label>
+                  <input
+                    id="cfg-wsp"
+                    type="text"
+                    value={whatsappInput}
+                    onChange={(e) => setWhatsappInput(e.target.value)}
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="cfg-alias" className="mb-1 block text-xs font-bold text-celeste-soft">
+                    Alias de Transferencia
+                  </label>
+                  <input
+                    id="cfg-alias"
+                    type="text"
+                    value={aliasInput}
+                    onChange={(e) => setAliasInput(e.target.value)}
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="cfg-pickup" className="mb-1 block text-xs font-bold text-celeste-soft">
+                  Dirección para Retiro en local
+                </label>
+                <input
+                  id="cfg-pickup"
+                  type="text"
+                  value={pickupInput}
+                  onChange={(e) => setPickupInput(e.target.value)}
+                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="cfg-closed-msg" className="mb-1 block text-xs font-bold text-celeste-soft">
+                  Mensaje mostrado en la tienda cuando el local está cerrado
+                </label>
+                <textarea
+                  id="cfg-closed-msg"
+                  rows={2}
+                  value={closedMessageInput}
+                  onChange={(e) => setClosedMessageInput(e.target.value)}
+                  placeholder="Ej: Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!"
+                  className="w-full resize-none rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div className="max-w-xs">
+                <label htmlFor="cfg-pin" className="mb-1 block text-xs font-bold text-celeste-soft">
+                  PIN de acceso /admin (mín. 4 dígitos)
+                </label>
+                <input
+                  id="cfg-pin"
+                  type="text"
+                  minLength={4}
+                  value={pinConfigInput}
+                  onChange={(e) => setPinConfigInput(e.target.value)}
+                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="submit"
+                  className="rounded-xl bg-gold px-5 py-2.5 text-sm font-extrabold text-navy-deep hover:bg-gold-hover"
+                >
+                  Guardar cambios
+                </button>
+                {settingsSaved && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
+                    <Check className="h-4 w-4" />
+                    Guardado en vivo
+                  </span>
+                )}
+              </div>
+            </form>
+          </section>
+        )}
+      </main>
+
+      <ThermalTicketDialog order={ticketOrder} onClose={() => setTicketOrder(null)} />
+      <CloseCashDialog
+        open={closeCashOpen}
+        orders={unclosedDeliveredOrders}
+        onClose={() => setCloseCashOpen(false)}
+        onClosed={() => {
+          setCloseCashOpen(false);
+          setActiveTab("earnings");
+          void refresh();
+        }}
+      />
+    </div>
+  );
+}
+
+function EmptyColumn({ text }: { text: string }) {
+  return (
+    <div className="rounded-xl border border-dashed border-navy-border bg-[#071426]/60 p-5 text-center text-xs leading-relaxed text-celeste-soft">
+      {text}
+    </div>
+  );
+}
+
+function OrderCard({
+  order,
+  busy,
+  onRevert,
+  revertLabel,
+  onAdvance,
+  advanceLabel,
+  onCancel,
+  onPrint,
+}: {
+  order: Order;
+  busy: boolean;
+  onRevert?: () => void;
+  revertLabel?: string;
+  onAdvance?: () => void;
+  advanceLabel?: string;
+  onCancel?: () => void;
+  onPrint: () => void;
+}) {
+  return (
+    <article className="rounded-lg border border-navy-border bg-[#0E213B] p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-sm font-extrabold text-gold">#{order.code}</span>
+            <span className="inline-flex items-center gap-1 rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[11px] font-semibold text-celeste-soft">
+              {order.fulfillment_type === "delivery" ? (
+                <>
+                  <Truck className="h-3 w-3 text-celeste" />
+                  Delivery
+                </>
+              ) : (
+                <>
+                  <Store className="h-3 w-3 text-celeste" />
+                  Retiro
+                </>
+              )}
+            </span>
+            {order.closure_id && (
+              <span className="rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[10px] font-semibold text-celeste-soft">
+                Cerrado
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm font-bold text-[#F8FAFC]">{order.customer_name}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
+            <a
+              href={buildCustomerWhatsappUrl(order)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Abrir WhatsApp con ${order.customer_name}`}
+              aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
+              className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <MessageCircle className="h-3 w-3" />
+              WSP
+            </a>
+          </div>
+        </div>
+
+        <div className="text-right tabular-nums">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-celeste-soft">
+            <Clock className="h-3 w-3" />
+            {formatTimeAR(order.created_at)}
+          </span>
+          <p className="text-[11px] text-celeste-soft/80">{minutesAgo(order.created_at)}</p>
+        </div>
+      </div>
+
+      {order.fulfillment_type === "delivery" && order.address && (
+        <div className="mt-2 flex items-start gap-1.5 border-t border-navy-border/60 pt-2 text-xs text-celeste-soft">
+          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+          <div className="min-w-0">
+            <p className="font-semibold text-[#F8FAFC]">{order.address}</p>
+            {order.address_notes && <p className="text-[11px]">{order.address_notes}</p>}
+          </div>
+        </div>
+      )}
+
+      {/* Ítems y comentarios destacados */}
+      <ul className="mt-3 space-y-2 border-t border-navy-border/70 pt-2.5">
+        {order.items.map((item, idx) => (
+          <li key={`${item.productId}-${idx}`} className="text-xs">
+            <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
+              <span>
+                {item.quantity}x {item.name}{" "}
+                {item.patties > 0 && (
+                  <span className="text-celeste">({item.variantLabel})</span>
+                )}
+              </span>
+              <span className="tabular-nums text-celeste-soft">
+                {formatARS(item.unitPrice * item.quantity)}
+              </span>
+            </div>
+            {item.comment.trim() && (
+              <p className="mt-1 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                Comentario: {item.comment.trim()}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-3 flex items-center justify-between border-t border-navy-border/70 pt-2.5 text-xs tabular-nums">
+        <span className="font-semibold text-celeste-soft">
+          {order.payment_method === "transfer"
+            ? "Transferencia"
+            : order.cash_tendered && order.cash_tendered > order.total
+              ? `Efectivo (con ${formatARS(order.cash_tendered)})`
+              : "Efectivo"}
+        </span>
+        <span className="text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {onRevert && revertLabel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRevert}
+            title={revertLabel}
+            aria-label={revertLabel}
+            className="inline-flex items-center justify-center gap-1 rounded-xl border border-navy-border bg-[#071426] px-2.5 py-2 text-xs font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            <span>Atrás</span>
+          </button>
+        )}
+
+        {onAdvance && advanceLabel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onAdvance}
+            className="flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:opacity-50"
+          >
+            {advanceLabel}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onPrint}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-celeste/45 bg-celeste/15 px-3 py-2 text-xs font-bold text-[#F8FAFC] transition hover:bg-celeste/25"
+        >
+          <Printer className="h-3.5 w-3.5 text-celeste" />
+          Comanda
+        </button>
+
+        {onCancel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            aria-label={`Cancelar pedido ${order.code}`}
+            className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#071426] px-2.5 py-2 text-xs font-bold text-celeste-soft transition hover:border-red-400/60 hover:text-red-300"
+          >
+            <XCircle className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function MenuEditor({
+  products,
+  onSaved,
+}: {
+  products: Product[];
+  onSaved: () => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, ProductVariant[]>>({});
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [newDishOpen, setNewDishOpen] = useState(false);
+
+  const getVariants = (product: Product) => drafts[product.id] ?? product.variants;
+
+  const handlePriceChange = (product: Product, variantId: string, newPrice: number) => {
+    const current = getVariants(product);
+    const updated = current.map((v) =>
+      v.id === variantId ? { ...v, price: Math.max(0, newPrice) } : v
+    );
+    setDrafts((prev) => ({ ...prev, [product.id]: updated }));
+  };
+
+  const handleToggleAvailable = async (product: Product) => {
+    await fetch(`/api/products/${product.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ is_available: !product.is_available }),
+    });
+    onSaved();
+  };
+
+  const handleSavePrices = async (product: Product) => {
+    const variants = getVariants(product);
+    const res = await fetch(`/api/products/${product.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variants }),
+    });
+    if (res.ok) {
+      setSavedId(product.id);
+      onSaved();
+      window.setTimeout(() => setSavedId(null), 2000);
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-extrabold text-[#F8FAFC]">
+            Control rápido de stock y precios ({products.length} productos)
+          </h2>
+          <p className="text-xs text-celeste-soft">
+            Los cambios impactan en vivo en la tienda del cliente.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setNewDishOpen(true)}
+          className="inline-flex items-center gap-2 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
+        >
+          <Plus className="h-4 w-4" />
+          Cargar plato
+        </button>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {products.map((product) => {
+          const variants = getVariants(product);
+          return (
+            <div
+              key={product.id}
+              className="rounded-2xl border border-navy-border bg-[#0E213B] p-4"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={product.image_url}
+                    alt={product.name}
+                    className="h-12 w-12 rounded-xl object-cover"
+                  />
+                  <div>
+                    <h3 className="text-sm font-extrabold text-[#F8FAFC]">{product.name}</h3>
+                    <p className="text-xs text-celeste-soft">
+                      {product.bread ?? "Bandeja de papas"}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => void handleToggleAvailable(product)}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    product.is_available
+                      ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
+                      : "border-red-400/45 bg-red-500/15 text-red-200"
+                  }`}
+                >
+                  {product.is_available ? "Disponible" : "Pausado"}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {variants.map((v) => (
+                  <label
+                    key={v.id}
+                    className="flex flex-col gap-1 rounded-xl border border-navy-border bg-[#071426] p-2.5 text-xs"
+                  >
+                    <span className="font-bold text-celeste-soft">{v.label}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={100}
+                      value={v.price}
+                      onChange={(e) => handlePriceChange(product, v.id, Number(e.target.value))}
+                      className="w-full rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 font-mono text-sm font-bold text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
+                    />
+                  </label>
+                ))}
+              </div>
+
+              <div className="mt-3 flex items-center justify-end gap-3">
+                {savedId === product.id && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
+                    <Check className="h-3.5 w-3.5" />
+                    Precio actualizado
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleSavePrices(product)}
+                  className="rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-bold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold"
+                >
+                  Guardar precios
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <NewDishDialog
+        open={newDishOpen}
+        onClose={() => setNewDishOpen(false)}
+        onCreated={onSaved}
+      />
+    </section>
+  );
+}
+
+function CloseCashDialog({
+  open,
+  orders,
+  onClose,
+  onClosed,
+}: {
+  open: boolean;
+  orders: Order[];
+  onClose: () => void;
+  onClosed: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open) {
+      setErrorMsg(null);
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if ("closedBy" in HTMLDialogElement.prototype) return;
+
+    const handleBackdropClick = (event: MouseEvent) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const isDialogContent =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (isDialogContent) return;
+      dialog.close();
+    };
+
+    dialog.addEventListener("click", handleBackdropClick);
+    return () => dialog.removeEventListener("click", handleBackdropClick);
+  }, []);
+
+  const total = orders.reduce((s, o) => s + o.total, 0);
+  const cashTotal = orders
+    .filter((o) => o.payment_method === "cash")
+    .reduce((s, o) => s + o.total, 0);
+  const transferTotal = orders
+    .filter((o) => o.payment_method === "transfer")
+    .reduce((s, o) => s + o.total, 0);
+
+  const handleConfirm = async () => {
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/cash-closures", { method: "POST" });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo cerrar la caja.");
+      }
+      onClosed();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Error al cerrar la caja.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      {...({ closedby: "any" } as Record<string, string>)}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-auto w-full max-w-md rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
+    >
+      <div className="flex flex-col">
+        <div className="flex items-center justify-between border-b border-navy-border px-5 py-4">
+          <h2 id={titleId} className="text-base font-extrabold text-[#F8FAFC]">
+            Confirmar cierre de caja
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar confirmación de caja"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-navy-border bg-[#071426] text-[#F8FAFC] hover:border-celeste"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3 px-5 py-4 text-sm">
+          <p className="text-xs text-celeste-soft">
+            Se archivarán en <strong className="text-[#F8FAFC]">Ganancias</strong> todos los
+            pedidos entregados acumulados hasta este momento ({orders.length}{" "}
+            {orders.length === 1 ? "pedido" : "pedidos"}).
+          </p>
+
+          <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">
+            <div className="flex justify-between">
+              <span className="text-celeste-soft">Transferencia</span>
+              <span className="font-bold text-celeste">{formatARS(transferTotal)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-celeste-soft">Efectivo</span>
+              <span className="font-bold text-emerald-300">{formatARS(cashTotal)}</span>
+            </div>
+            <div className="flex justify-between border-t border-navy-border pt-2 text-base font-extrabold">
+              <span>Total acumulado</span>
+              <span className="text-gold">{formatARS(total)}</span>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 text-xs font-semibold text-red-100">
+              {errorMsg}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-navy-border px-5 py-3.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-navy-border bg-[#071426] px-4 py-2.5 text-xs font-bold text-celeste-soft hover:text-[#F8FAFC]"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            disabled={submitting || orders.length === 0}
+            onClick={() => void handleConfirm()}
+            className="rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep hover:bg-gold-hover disabled:opacity-50"
+          >
+            {submitting ? "Cerrando..." : "Cerrar caja y guardar"}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}

@@ -1,0 +1,133 @@
+-- Esquema completo para Campeones Burger en Supabase
+-- Copiar y ejecutar completo en el SQL Editor de Supabase
+
+create table if not exists public.store_settings (
+  id integer primary key default 1,
+  is_open boolean not null default true,
+  delivery_fee integer not null default 2000,
+  whatsapp_number text not null default '5493424365236',
+  transfer_alias text not null default 'campeones.burger',
+  pickup_address text not null default 'Santo Tomé — Consultar dirección por WSP',
+  estimated_time text not null default '35-45 min',
+  schedule_label text not null default 'Miércoles a Domingos · 20:30 a 23:30 hs',
+  closed_message text not null default 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!',
+  admin_pin text not null default '2022',
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.products (
+  id text primary key,
+  slug text unique not null,
+  name text not null,
+  category text not null check (category in ('refuerzos', 'titulares', 'papas')),
+  bread text,
+  description text not null,
+  image_url text not null,
+  variants jsonb not null,
+  is_available boolean not null default true,
+  sort_order integer not null default 0
+);
+
+create table if not exists public.orders (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  customer_name text not null,
+  customer_phone text not null,
+  fulfillment_type text not null check (fulfillment_type in ('delivery', 'pickup')),
+  address text,
+  address_notes text,
+  payment_method text not null check (payment_method in ('transfer', 'cash')),
+  cash_tendered integer,
+  items jsonb not null,
+  subtotal integer not null,
+  delivery_fee integer not null default 0,
+  total integer not null,
+  status text not null default 'pending_wsp' check (status in ('pending_wsp', 'preparing', 'delivering', 'completed', 'cancelled')),
+  whatsapp_message text not null,
+  closure_id text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.cash_closures (
+  id text primary key,
+  closed_at timestamptz not null default now(),
+  date_key text not null,
+  orders_count integer not null,
+  total_amount integer not null,
+  cash_amount integer not null,
+  transfer_amount integer not null,
+  delivery_fees_total integer not null,
+  items_summary jsonb not null,
+  orders_detail jsonb not null
+);
+
+-- Habilitar Realtime de forma segura (sin fallar si ya está agregada la tabla)
+do $$
+begin
+  begin
+    alter publication supabase_realtime add table public.orders;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.store_settings;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.products;
+  exception when duplicate_object then null;
+  end;
+  begin
+    alter publication supabase_realtime add table public.cash_closures;
+  exception when duplicate_object then null;
+  end;
+end $$;
+
+-- Permisos para PostgREST (anon / authenticated) con RLS
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+
+-- Habilitar Row Level Security (RLS) en todas las tablas
+alter table public.store_settings enable row level security;
+alter table public.products enable row level security;
+alter table public.orders enable row level security;
+alter table public.cash_closures enable row level security;
+
+-- Políticas de acceso (idempotentes, sin DROP destructivo)
+do $$
+begin
+  if not exists (select 1 from pg_policies where tablename = 'store_settings' and policyname = 'Public read settings') then
+    create policy "Public read settings" on public.store_settings for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename = 'store_settings' and policyname = 'Public write settings') then
+    create policy "Public write settings" on public.store_settings for all using (true) with check (true);
+  end if;
+
+  if not exists (select 1 from pg_policies where tablename = 'products' and policyname = 'Public read products') then
+    create policy "Public read products" on public.products for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename = 'products' and policyname = 'Public write products') then
+    create policy "Public write products" on public.products for all using (true) with check (true);
+  end if;
+
+  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public read orders') then
+    create policy "Public read orders" on public.orders for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public insert orders') then
+    create policy "Public insert orders" on public.orders for insert with check (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public update orders') then
+    create policy "Public update orders" on public.orders for update using (true) with check (true);
+  end if;
+
+  if not exists (select 1 from pg_policies where tablename = 'cash_closures' and policyname = 'Public read cash_closures') then
+    create policy "Public read cash_closures" on public.cash_closures for select using (true);
+  end if;
+  if not exists (select 1 from pg_policies where tablename = 'cash_closures' and policyname = 'Public insert cash_closures') then
+    create policy "Public insert cash_closures" on public.cash_closures for insert with check (true);
+  end if;
+end $$;
+
+insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, estimated_time, schedule_label, closed_message, admin_pin)
+values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', '35-45 min', 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
+on conflict (id) do nothing;

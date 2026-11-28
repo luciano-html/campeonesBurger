@@ -1,0 +1,132 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --cb-navy-deep: #05101f;
+  --cb-navy-surface: #0b1d36;
+  --cb-navy-elevated: #112849;
+  --cb-navy-border: #1e3a63;
+  --cb-celeste: #6cc4ee;
+  --cb-ice-muted: #a6c3e0;
+  --cb-gold: #f5c518;
+  --cb-gold-hover: #eab308;
+  --cb-cream: #f8fafc;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--cb-navy-deep);
+  color: var(--cb-cream);
+}
+
+body {
+  margin: 0;
+  background-color: var(--cb-navy-deep);
+  color: var(--cb-cream);
+  font-family: var(--font-manrope), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+::selection {
+  background-color: var(--cb-gold);
+  color: var(--cb-navy-deep);
+}
+
+input,
+textarea,
+select {
+  caret-color: var(--cb-celeste);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cb-celeste);
+  outline-offset: 2px;
+}
+
+/* Custom subtle palette-matched scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #061325;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1c3a63;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #2b548a;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Papel cuadrille celeste y blanco del packaging Campeones Burger */
+.cb-cuadrille {
+  background-image: repeating-conic-gradient(
+    #6cc4ee 0% 25%,
+    #f8fafc 0% 50%
+  );
+  background-size: 12px 12px;
+}
+
+/* Top-layer modal scroll containment (modern-web-guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(3, 9, 20, 0.8);
+  backdrop-filter: blur(4px);
+}
+
+/* Comanda térmica 80mm para el planchero */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body > * {
+    display: none !important;
+  }
+
+  #thermal-ticket-portal,
+  #thermal-ticket-portal * {
+    visibility: visible !important;
+  }
+
+  #thermal-ticket-portal {
+    display: block !important;
+    position: static !important;
+    width: 72mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

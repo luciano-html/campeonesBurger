@@ -1,0 +1,43 @@
+import { NextResponse } from "next/server";
+import { createOrder, getAppState } from "@/lib/repository";
+import type { CreateOrderInput } from "@/lib/repository";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const state = await getAppState();
+    return NextResponse.json({ orders: state.orders });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Error obteniendo pedidos" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as CreateOrderInput;
+    if (!body.customer_name?.trim() || !body.customer_phone?.trim()) {
+      return NextResponse.json(
+        { error: "Ingresá tu nombre y teléfono para armar el pedido." },
+        { status: 400 }
+      );
+    }
+    if (body.fulfillment_type === "delivery" && !body.address?.trim()) {
+      return NextResponse.json(
+        { error: "Ingresá la dirección de entrega en Santo Tomé." },
+        { status: 400 }
+      );
+    }
+
+    const order = await createOrder(body);
+    return NextResponse.json({ order }, { status: 201 });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "No se pudo crear el pedido" },
+      { status: 400 }
+    );
+  }
+}

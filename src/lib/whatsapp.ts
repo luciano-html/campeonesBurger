@@ -1,0 +1,131 @@
+import { formatARS } from "@/lib/format";
+import type { FulfillmentType, OrderItem, PaymentMethod, StoreSettings } from "@/types/domain";
+
+interface BuildWhatsappMessageParams {
+  code: string;
+  customerName: string;
+  customerPhone: string;
+  fulfillmentType: FulfillmentType;
+  address: string | null;
+  addressNotes: string | null;
+  paymentMethod: PaymentMethod;
+  cashTendered: number | null;
+  items: OrderItem[];
+  subtotal: number;
+  deliveryFee: number;
+  total: number;
+  settings: StoreSettings;
+}
+
+export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string {
+  const {
+    code,
+    customerName,
+    customerPhone,
+    fulfillmentType,
+    address,
+    addressNotes,
+    paymentMethod,
+    cashTendered,
+    items,
+    subtotal,
+    deliveryFee,
+    total,
+    settings,
+  } = params;
+
+  const lines: string[] = [
+    `*CAMPEONES BURGER — PEDIDO #${code}*`,
+    "--------------------------------",
+    `*Cliente:* ${customerName}`,
+    `*Tel:* ${customerPhone}`,
+  ];
+
+  if (fulfillmentType === "delivery") {
+    lines.push(`*Entrega:* Delivery Santo Tomé (${formatARS(deliveryFee)})`);
+    lines.push(`*Dirección:* ${address || "-"}`);
+    if (addressNotes?.trim()) {
+      lines.push(`*Referencia:* ${addressNotes.trim()}`);
+    }
+  } else {
+    lines.push("*Entrega:* Retiro en local");
+    lines.push(`*Punto de retiro:* ${settings.pickup_address}`);
+  }
+
+  lines.push(`*Demora estimada:* ${settings.estimated_time}`);
+  lines.push("");
+  lines.push("*DETALLE DEL PEDIDO*");
+
+  for (const item of items) {
+    const label =
+      item.category === "papas"
+        ? item.name
+        : `${item.name} (${item.variantLabel})`;
+    const lineTotal = item.unitPrice * item.quantity;
+    lines.push(`• *${item.quantity}x ${label}* — ${formatARS(lineTotal)}`);
+    if (item.comment.trim()) {
+      lines.push(`  _Comentario:_ ${item.comment.trim()}`);
+    }
+  }
+
+  lines.push("--------------------------------");
+  lines.push(`*Subtotal:* ${formatARS(subtotal)}`);
+  if (fulfillmentType === "delivery") {
+    lines.push(`*Envío:* ${formatARS(deliveryFee)}`);
+  }
+  lines.push(`*TOTAL: ${formatARS(total)}*`);
+
+  if (paymentMethod === "transfer") {
+    lines.push(
+      `*Pago:* Transferencia (Alias: ${settings.transfer_alias}) — Envío comprobante por acá`
+    );
+  } else if (cashTendered && cashTendered > total) {
+    lines.push(
+      `*Pago:* Efectivo (Abona con ${formatARS(cashTendered)} · Vuelto ${formatARS(cashTendered - total)})`
+    );
+  } else {
+    lines.push("*Pago:* Efectivo (Pago justo)");
+  }
+
+  return lines.join("\n");
+}
+
+export function buildWhatsappUrl(whatsappNumber: string, message: string): string {
+  const digits = whatsappNumber.replace(/\D/g, "");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export function normalizeArgentinePhone(rawPhone: string): string {
+  let digits = rawPhone.replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("549") && digits.length >= 12) return digits;
+  if (digits.startsWith("54") && digits.length >= 11) {
+    return `549${digits.slice(2)}`;
+  }
+  if (digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  if (digits.startsWith("34215") && digits.length === 12) {
+    digits = `342${digits.slice(5)}`;
+  } else if (digits.startsWith("15") && digits.length === 9) {
+    digits = `342${digits.slice(2)}`;
+  }
+  if (digits.length === 7) {
+    return `549342${digits}`;
+  }
+  if (digits.length === 10) {
+    return `549${digits}`;
+  }
+  return `549${digits}`;
+}
+
+export function buildCustomerWhatsappUrl(order: {
+  code: string;
+  customer_name: string;
+  customer_phone: string;
+  total: number;
+}): string {
+  const phone = normalizeArgentinePhone(order.customer_phone);
+  const message = `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
