@@ -33,6 +33,8 @@ export default async function OrderTrackingPage({
     <OrderTrackingClient
       initialOrder={order}
       whatsappNumber={state.settings.whatsapp_number}
+      transferAlias={state.settings.transfer_alias}
+      pickupAddress={state.settings.pickup_address}
     />
   );
 }

@@ -344,6 +344,37 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     input.fulfillment_type === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
 
   const productsMap = new Map(state.products.map((p) => [p.id, p]));
+
+  const hydrateComboItems = (
+    rawItems?: ComboComponentItem[] | null
+  ): ComboComponentItem[] | null => {
+    if (!Array.isArray(rawItems) || rawItems.length === 0) return null;
+    return rawItems.map((ci) => {
+      const subProd = productsMap.get(ci.productId) ?? null;
+      const subVar = subProd?.variants.find((v) => v.id === ci.variantId);
+      return {
+        productId: sanitizeText(ci.productId, 80) || "item",
+        name: sanitizeText(subProd?.name || ci.name, 80) || "Producto",
+        category: sanitizeText(subProd?.category || ci.category, 60) || "titulares",
+        bread:
+          subProd !== null
+            ? subProd.bread
+              ? sanitizeText(subProd.bread, 60)
+              : null
+            : ci.bread
+              ? sanitizeText(ci.bread, 60)
+              : null,
+        variantId: sanitizeText(ci.variantId, 40) || "unico",
+        variantLabel: sanitizeText(subVar?.label || ci.variantLabel, 40) || "Precio",
+        patties: Math.max(
+          0,
+          Math.min(20, Math.floor(Number(subVar ? subVar.patties : ci.patties) || 0))
+        ),
+        quantity: Math.max(1, Math.min(20, Math.floor(Number(ci.quantity) || 1))),
+      };
+    });
+  };
+
   const hasMainItem = input.items.some((req) => {
     const prod = productsMap.get(req.productId);
     return prod && prod.category !== "papas";
@@ -393,7 +424,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       unitPrice: variant.price,
       quantity: qty,
       comment: sanitizeText(reqItem.comment, 220),
-      combo_items: product.combo_items ?? null,
+      combo_items: hydrateComboItems(product.combo_items),
     });
   }
 
@@ -635,19 +666,57 @@ export async function updateOrderFull(
     throw new Error("La comanda debe tener al menos un ítem.");
   }
 
-  const cleanItems: OrderItem[] = input.items.map((item) => ({
-    productId: sanitizeText(item.productId, 80) || "item",
-    name: sanitizeText(item.name, 80) || "Producto",
-    category: sanitizeText(item.category, 60) || "titulares",
-    bread: item.bread ? sanitizeText(item.bread, 60) : null,
-    variantId: sanitizeText(item.variantId, 40) || "unico",
-    variantLabel: sanitizeText(item.variantLabel, 40) || "Precio",
-    patties: Math.max(0, Math.min(20, Math.floor(Number(item.patties) || 0))),
-    unitPrice: Math.max(0, Math.round(Number(item.unitPrice) || 0)),
-    quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
-    comment: sanitizeText(item.comment, 220),
-    combo_items: Array.isArray(item.combo_items) ? item.combo_items : null,
-  }));
+  const productsMap = new Map(state.products.map((p) => [p.id, p]));
+
+  const cleanItems: OrderItem[] = input.items.map((item) => {
+    const baseProduct = productsMap.get(item.productId) ?? null;
+    const rawCombo =
+      Array.isArray(item.combo_items) && item.combo_items.length > 0
+        ? item.combo_items
+        : baseProduct?.combo_items ?? null;
+
+    const cleanCombo =
+      Array.isArray(rawCombo) && rawCombo.length > 0
+        ? rawCombo.map((ci) => {
+            const subProd = productsMap.get(ci.productId) ?? null;
+            const subVar = subProd?.variants.find((v) => v.id === ci.variantId);
+            return {
+              productId: sanitizeText(ci.productId, 80) || "item",
+              name: sanitizeText(subProd?.name || ci.name, 80) || "Producto",
+              category: sanitizeText(subProd?.category || ci.category, 60) || "titulares",
+              bread:
+                subProd !== null
+                  ? subProd.bread
+                    ? sanitizeText(subProd.bread, 60)
+                    : null
+                  : ci.bread
+                    ? sanitizeText(ci.bread, 60)
+                    : null,
+              variantId: sanitizeText(ci.variantId, 40) || "unico",
+              variantLabel: sanitizeText(subVar?.label || ci.variantLabel, 40) || "Precio",
+              patties: Math.max(
+                0,
+                Math.min(20, Math.floor(Number(subVar ? subVar.patties : ci.patties) || 0))
+              ),
+              quantity: Math.max(1, Math.min(20, Math.floor(Number(ci.quantity) || 1))),
+            };
+          })
+        : null;
+
+    return {
+      productId: sanitizeText(item.productId, 80) || "item",
+      name: sanitizeText(item.name, 80) || "Producto",
+      category: sanitizeText(item.category, 60) || "titulares",
+      bread: item.bread ? sanitizeText(item.bread, 60) : null,
+      variantId: sanitizeText(item.variantId, 40) || "unico",
+      variantLabel: sanitizeText(item.variantLabel, 40) || "Precio",
+      patties: Math.max(0, Math.min(20, Math.floor(Number(item.patties) || 0))),
+      unitPrice: Math.max(0, Math.round(Number(item.unitPrice) || 0)),
+      quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
+      comment: sanitizeText(item.comment, 220),
+      combo_items: cleanCombo,
+    };
+  });
 
   const subtotal = cleanItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;

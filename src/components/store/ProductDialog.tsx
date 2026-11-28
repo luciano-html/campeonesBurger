@@ -2,11 +2,13 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, Minus, Plus, X } from "lucide-react";
+import { hasDistinctComboDescription, resolveComboComponents } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import type { Product, ProductVariant } from "@/types/domain";
 
 interface ProductDialogProps {
   product: Product | null;
+  allProducts: Product[];
   friesProducts: Product[];
   comboPapasDiscountPct: number;
   onClose: () => void;
@@ -20,6 +22,7 @@ interface ProductDialogProps {
 
 export function ProductDialog({
   product,
+  allProducts,
   friesProducts,
   comboPapasDiscountPct,
   onClose,
@@ -96,6 +99,14 @@ export function ProductDialog({
     ? getComboFriesPrice(selectedFriesProduct)
     : 0;
 
+  const comboComponents = product?.combo_items?.length
+    ? resolveComboComponents(product.combo_items, allProducts)
+    : [];
+  const showDistinctDesc = product
+    ? !comboComponents.length ||
+      hasDistinctComboDescription(product.description, product.combo_items, allProducts)
+    : false;
+
   const lineTotal = activeVariant ? (activeVariant.price + selectedFriesPrice) * quantity : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -171,8 +182,49 @@ export function ProductDialog({
                   </span>
                 )}
               </div>
-              <p className="mt-2 text-sm leading-relaxed text-celeste-soft">{product.description}</p>
+              {showDistinctDesc && (
+                <p className="mt-2 text-sm leading-relaxed text-celeste-soft">{product.description}</p>
+              )}
             </div>
+
+            {comboComponents.length > 0 && (
+              <div className="rounded-xl border border-celeste/35 bg-navy-deep/80 p-3.5">
+                <p className="text-xs font-bold text-celeste">
+                  Qué incluye esta promo{quantity > 1 ? ` (llevando ${quantity})` : ""}
+                </p>
+                <ul className="mt-2 space-y-2.5">
+                  {comboComponents.map((sub, idx) => {
+                    const totalUnits = sub.quantity * quantity;
+                    return (
+                      <li
+                        key={`${sub.productId}-${sub.variantId}-${idx}`}
+                        className="border-t border-navy-border/70 pt-2 first:border-t-0 first:pt-0"
+                      >
+                        <p className="text-xs font-bold text-[#F8FAFC] tabular-nums">
+                          <span className="font-extrabold text-gold">{totalUnits}x</span> {sub.name}
+                          {sub.patties > 0 && (
+                            <span className="font-semibold text-celeste">
+                              {" "}
+                              ({sub.variantLabel} ·{" "}
+                              {sub.patties === 1 ? "1 medallón" : `${sub.patties} medallones`}
+                              {totalUnits > 1 ? " c/u" : ""})
+                            </span>
+                          )}
+                          {sub.bread && (
+                            <span className="font-normal text-celeste-soft"> · {sub.bread}</span>
+                          )}
+                        </p>
+                        {sub.description && (
+                          <p className="mt-0.5 text-xs leading-relaxed text-celeste-soft">
+                            {sub.description}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
 
             {product.variants.length > 1 ? (
               <fieldset className="space-y-2.5">
@@ -215,9 +267,15 @@ export function ProductDialog({
             ) : (
               <div className="flex items-center justify-between rounded-xl border border-navy-border bg-navy-elevated/60 px-4 py-3">
                 <div>
-                  <span className="text-sm font-bold text-[#F8FAFC]">{activeVariant.label}</span>
+                  <span className="text-sm font-bold text-[#F8FAFC]">
+                    {comboComponents.length > 0
+                      ? activeVariant.label === "Promo"
+                        ? "Precio promocional"
+                        : `Precio promocional · ${activeVariant.label}`
+                      : activeVariant.label}
+                  </span>
                   {activeVariant.patties > 0 && (
-                    <span className="ml-2 text-xs text-celeste-soft">
+                    <span className="ml-2 text-xs text-celeste-soft tabular-nums">
                       ({activeVariant.patties === 1 ? "1 medallón" : `${activeVariant.patties} medallones`})
                     </span>
                   )}
@@ -304,7 +362,11 @@ export function ProductDialog({
                 maxLength={220}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
-                placeholder="Ej: Sin cebolla, poco ketchup, bien cocida..."
+                placeholder={
+                  comboComponents.length > 0
+                    ? "Ej: Una sin cebolla, las dos bien cocidas, poco ketchup..."
+                    : "Ej: Sin cebolla, poco ketchup, bien cocida..."
+                }
                 className="w-full resize-none rounded-xl border border-navy-border bg-navy-deep/80 px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
               />
             </div>

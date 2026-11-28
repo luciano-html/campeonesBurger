@@ -56,10 +56,18 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
   lines.push("*DETALLE DEL PEDIDO*");
 
   for (const item of items) {
+    const hasCombo = Boolean(item.combo_items?.length);
     const label =
-      item.patties === 0 ? item.name : `${item.name} (${item.variantLabel})`;
+      hasCombo || item.patties > 0 ? `${item.name} (${item.variantLabel})` : item.name;
     const lineTotal = item.unitPrice * item.quantity;
     lines.push(`• *${item.quantity}x ${label}* — ${formatARS(lineTotal)}`);
+    if (item.combo_items?.length) {
+      for (const sub of item.combo_items) {
+        const subQty = Math.max(1, Math.floor(sub.quantity || 1)) * item.quantity;
+        const subVariant = sub.patties > 0 ? ` (${sub.variantLabel})` : "";
+        lines.push(`  - ${subQty}x ${sub.name}${subVariant}`);
+      }
+    }
     if (item.comment.trim()) {
       lines.push(`  _Comentario:_ ${item.comment.trim()}`);
     }

@@ -2,15 +2,28 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CheckCircle2, ChefHat, Clock, Copy, MessageCircle, Truck } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChefHat,
+  Clock,
+  Copy,
+  MapPin,
+  MessageCircle,
+  Store,
+  Truck,
+} from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { formatARS, formatTimeAR } from "@/lib/format";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
-import type { Order } from "@/types/domain";
+import type { Order, OrderStatus } from "@/types/domain";
 
 interface OrderTrackingClientProps {
   initialOrder: Order;
   whatsappNumber: string;
+  transferAlias: string;
+  pickupAddress: string;
 }
 
 const STATUS_META = {
@@ -46,17 +59,44 @@ const STATUS_META = {
   },
 };
 
-export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrackingClientProps) {
+const STEP_INDEX: Record<OrderStatus, number> = {
+  pending_wsp: 0,
+  preparing: 1,
+  delivering: 2,
+  completed: 3,
+  cancelled: -1,
+};
+
+export function OrderTrackingClient({
+  initialOrder,
+  whatsappNumber,
+  transferAlias,
+  pickupAddress,
+}: OrderTrackingClientProps) {
   const [order, setOrder] = useState<Order>(initialOrder);
+  const [liveWhatsapp, setLiveWhatsapp] = useState(whatsappNumber);
+  const [liveAlias, setLiveAlias] = useState(transferAlias);
+  const [livePickupAddress, setLivePickupAddress] = useState(pickupAddress);
   const [copied, setCopied] = useState(false);
+  const [copiedAlias, setCopiedAlias] = useState(false);
 
   useEffect(() => {
     const timer = window.setInterval(async () => {
       try {
         const res = await fetch(`/api/orders/${order.code}`, { cache: "no-store" });
         if (!res.ok) return;
-        const data = (await res.json()) as { order?: Order };
+        const data = (await res.json()) as {
+          order?: Order;
+          settings?: {
+            whatsapp_number?: string;
+            transfer_alias?: string;
+            pickup_address?: string;
+          };
+        };
         if (data.order) setOrder(data.order);
+        if (data.settings?.whatsapp_number) setLiveWhatsapp(data.settings.whatsapp_number);
+        if (data.settings?.transfer_alias) setLiveAlias(data.settings.transfer_alias);
+        if (data.settings?.pickup_address) setLivePickupAddress(data.settings.pickup_address);
       } catch {
         // Ignora errores transitorios
       }
@@ -66,7 +106,23 @@ export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrack
 
   const meta = STATUS_META[order.status];
   const StatusIcon = meta.icon;
-  const waUrl = buildWhatsappUrl(whatsappNumber, order.whatsapp_message);
+  const currentStepIdx = STEP_INDEX[order.status];
+  const waUrl = buildWhatsappUrl(liveWhatsapp, order.whatsapp_message);
+  const cashChange =
+    order.payment_method === "cash" && order.cash_tendered && order.cash_tendered > order.total
+      ? order.cash_tendered - order.total
+      : 0;
+
+  const progressSteps = [
+    { key: "pending_wsp", label: "Confirmar WSP", icon: MessageCircle },
+    { key: "preparing", label: "En plancha", icon: ChefHat },
+    {
+      key: "delivering",
+      label: order.fulfillment_type === "delivery" ? "En reparto" : "Listo en local",
+      icon: order.fulfillment_type === "delivery" ? Truck : Store,
+    },
+    { key: "completed", label: "Entregado", icon: CheckCircle2 },
+  ] as const;
 
   const handleCopy = async () => {
     try {
@@ -75,6 +131,16 @@ export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrack
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopied(false);
+    }
+  };
+
+  const handleCopyAlias = async () => {
+    try {
+      await navigator.clipboard.writeText(liveAlias);
+      setCopiedAlias(true);
+      window.setTimeout(() => setCopiedAlias(false), 2000);
+    } catch {
+      setCopiedAlias(false);
     }
   };
 
@@ -110,6 +176,44 @@ export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrack
             </div>
           </div>
 
+          {/* Trazado visual paso a paso desde el pedido hasta la entrega */}
+          {order.status !== "cancelled" && (
+            <ol
+              aria-label="Etapas del pedido"
+              className="mt-4 grid grid-cols-4 gap-1.5"
+            >
+              {progressSteps.map((step, idx) => {
+                const StepIcon = step.icon;
+                const isDone = idx < currentStepIdx;
+                const isCurrent = idx === currentStepIdx;
+                return (
+                  <li
+                    key={step.key}
+                    aria-current={isCurrent ? "step" : undefined}
+                    className={`flex flex-col items-center gap-1 rounded-xl border px-1.5 py-2.5 text-center transition ${
+                      isCurrent
+                        ? "border-gold bg-gold/15 text-[#F8FAFC]"
+                        : isDone
+                          ? "border-celeste/50 bg-celeste/15 text-celeste"
+                          : "border-navy-border bg-navy-deep/70 text-celeste-soft/65"
+                    }`}
+                  >
+                    <StepIcon
+                      className={`h-4 w-4 ${
+                        isCurrent
+                          ? "text-gold"
+                          : isDone
+                            ? "text-celeste"
+                            : "text-celeste-soft/60"
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold leading-tight">{step.label}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
           <div className="mt-4 flex flex-col gap-2.5">
             <a
               href={waUrl}
@@ -141,6 +245,148 @@ export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrack
           </div>
         </section>
 
+        {/* Detalle estructurado del pedido y entrega */}
+        <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
+          <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
+            Detalle completo del pedido
+          </h2>
+
+          <div className="mt-3 space-y-2 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-[#F8FAFC]">
+                {order.customer_name}
+                {order.customer_phone.trim() ? ` · ${order.customer_phone}` : ""}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-md border border-celeste/35 bg-celeste/10 px-2 py-0.5 text-[11px] font-bold text-celeste">
+                {order.fulfillment_type === "delivery" ? (
+                  <>
+                    <Truck className="h-3 w-3" />
+                    Delivery
+                  </>
+                ) : (
+                  <>
+                    <Store className="h-3 w-3" />
+                    Retiro en local
+                  </>
+                )}
+              </span>
+            </div>
+
+            {order.fulfillment_type === "delivery" ? (
+              <div className="flex items-start gap-2 text-celeste-soft">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+                <div>
+                  <p className="font-semibold text-[#F8FAFC]">
+                    {order.address || "Dirección a confirmar"}
+                  </p>
+                  {order.address_notes?.trim() && (
+                    <p className="mt-0.5 text-xs text-celeste-soft">
+                      Referencia: {order.address_notes.trim()}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 text-celeste-soft">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+                <p>Punto de retiro: {livePickupAddress}</p>
+              </div>
+            )}
+          </div>
+
+          <ul className="mt-3 divide-y divide-navy-border/80 rounded-xl border border-navy-border bg-navy-deep px-3.5 py-1">
+            {order.items.map((item, idx) => (
+              <li key={`${item.productId}-${idx}`} className="py-2.5 text-xs">
+                <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
+                  <span>
+                    <span className="text-gold tabular-nums">{item.quantity}x</span> {item.name}{" "}
+                    {(item.combo_items?.length || item.patties > 0) && (
+                      <span className="text-celeste">({item.variantLabel})</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 font-bold text-gold tabular-nums">
+                    {formatARS(item.unitPrice * item.quantity)}
+                  </span>
+                </div>
+
+                {item.combo_items?.length ? (
+                  <ul className="mt-1 space-y-0.5 pl-3 text-xs text-celeste-soft tabular-nums">
+                    {item.combo_items.map((sub, sIdx) => (
+                      <li key={`${sub.productId}-${sIdx}`}>
+                        · {sub.quantity * item.quantity}x {sub.name}
+                        {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {item.comment.trim() && (
+                  <p className="mt-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                    Comentario: {item.comment.trim()}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          <div className="mt-3 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
+            {order.payment_method === "transfer" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold text-[#F8FAFC]">Pago por Transferencia</p>
+                  <p className="mt-0.5 text-celeste-soft">
+                    Alias: <span className="font-mono font-bold text-celeste">{liveAlias}</span> ·
+                    Enviá el comprobante por WhatsApp
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyAlias}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-celeste/40 bg-navy-surface px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
+                >
+                  {copiedAlias ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      Copiado
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-celeste" />
+                      Copiar alias
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                <span className="font-bold text-[#F8FAFC]">Pago en Efectivo</span>
+                <span className="text-celeste-soft">
+                  {cashChange > 0 && order.cash_tendered
+                    ? `Abonás ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)}`
+                    : "Pago justo"}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="mt-3 space-y-1 border-t border-navy-border pt-3 text-xs text-celeste-soft tabular-nums">
+            <div className="flex justify-between">
+              <span>Subtotal</span>
+              <span>{formatARS(order.subtotal)}</span>
+            </div>
+            {order.fulfillment_type === "delivery" && (
+              <div className="flex justify-between">
+                <span>Envío Santo Tomé</span>
+                <span>{formatARS(order.delivery_fee)}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between pt-1 text-base font-extrabold text-[#F8FAFC]">
+              <span>Total del pedido</span>
+              <span className="text-gold">{formatARS(order.total)}</span>
+            </div>
+          </div>
+        </section>
+
         {/* Vista previa del layout exacto que recibe el negocio por WhatsApp */}
         <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
           <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
@@ -149,10 +395,6 @@ export function OrderTrackingClient({ initialOrder, whatsappNumber }: OrderTrack
           <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-navy-border bg-navy-deep p-3.5 font-mono text-xs leading-relaxed text-celeste-soft">
             {order.whatsapp_message}
           </pre>
-          <div className="mt-3 flex items-center justify-between text-sm font-bold tabular-nums">
-            <span className="text-celeste-soft">Total del pedido</span>
-            <span className="text-gold">{formatARS(order.total)}</span>
-          </div>
         </section>
       </div>
     </div>

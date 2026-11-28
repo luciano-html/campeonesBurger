@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, Copy, MapPin, Minus, Plus, Send, Store, Trash2, Truck, X } from "lucide-react";
+import { resolveComboComponents } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import type { FulfillmentType, Order, PaymentMethod, Product, ProductVariant, StoreSettings } from "@/types/domain";
 
@@ -259,6 +260,16 @@ export function CheckoutDialog({
                             ({item.variant.label})
                           </span>
                         </p>
+                        {item.product.combo_items?.length ? (
+                          <ul className="mt-1 space-y-0.5 text-xs text-celeste-soft tabular-nums">
+                            {resolveComboComponents(item.product.combo_items).map((sub, idx) => (
+                              <li key={`${sub.productId}-${sub.variantId}-${idx}`}>
+                                · {sub.quantity * item.quantity}x {sub.name}
+                                {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                         {item.comment && (
                           <p className="mt-1 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs text-gold">
                             Comentario: {item.comment}

@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Truck,
 } from "lucide-react";
+import { formatComboSummary } from "@/lib/combos";
 import { formatARS, formatTimeAR } from "@/lib/format";
 import { calculateSuppliesSummary, mergeSuppliesSummaries } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
@@ -471,6 +472,16 @@ export function EarningsPanel({
                                           {formatARS(item.unitPrice * item.quantity)}
                                         </span>
                                       </div>
+                                      {item.combo_items?.length ? (
+                                        <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
+                                          Incluye:{" "}
+                                          {formatComboSummary(
+                                            item.combo_items,
+                                            item.quantity,
+                                            products
+                                          )}
+                                        </p>
+                                      ) : null}
                                       {item.comment.trim() && (
                                         <p className="mt-1 rounded border border-amber-400/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-200">
                                           Comentario: {item.comment.trim()}

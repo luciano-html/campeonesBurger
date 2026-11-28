@@ -41,6 +41,7 @@ import { NewDishDialog } from "@/components/admin/NewDishDialog";
 import { PosOrderDialog } from "@/components/admin/PosOrderDialog";
 import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
 import { useAppState } from "@/hooks/useAppState";
+import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
 import { calculateSuppliesSummary, getEffectiveTraysPerUnit } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
@@ -2018,7 +2019,18 @@ function MenuEditor({
                       )}
                     </div>
                     {isCombo ? (
-                      <p className="text-xs text-celeste-soft">{product.description}</p>
+                      <div className="mt-0.5 space-y-0.5 text-xs">
+                        {product.combo_items?.length ? (
+                          <p className="font-semibold text-celeste tabular-nums">
+                            Incluye: {formatComboSummary(product.combo_items, 1, products)}
+                          </p>
+                        ) : null}
+                        {hasDistinctComboDescription(
+                          product.description,
+                          product.combo_items,
+                          products
+                        ) && <p className="text-celeste-soft">{product.description}</p>}
+                      </div>
                     ) : (
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <select

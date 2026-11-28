@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Search, Store, Trash2, Truck, X } from "lucide-react";
+import { formatComboSummary } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import type {
   CategoryConfig,
@@ -343,6 +344,11 @@ export function EditOrderDialog({
                       <p className="text-[11px] text-celeste-soft">
                         {categoriesMap.get(product.category) ?? product.category}
                       </p>
+                      {product.combo_items?.length ? (
+                        <p className="mt-0.5 text-[11px] text-celeste tabular-nums">
+                          Incluye: {formatComboSummary(product.combo_items, 1, products)}
+                        </p>
+                      ) : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {product.variants.map((variant) => (
@@ -385,6 +391,11 @@ export function EditOrderDialog({
                                 <span className="text-celeste">({line.variantLabel})</span>
                               )}
                             </p>
+                            {line.combo_items?.length ? (
+                              <p className="text-[11px] text-celeste-soft tabular-nums">
+                                Incluye: {formatComboSummary(line.combo_items, line.quantity, products)}
+                              </p>
+                            ) : null}
                             <p className="text-[11px] font-bold text-gold tabular-nums">
                               {formatARS(line.unitPrice * line.quantity)}
                             </p>
