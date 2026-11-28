@@ -84,7 +84,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const { settings, products, orders, cash_closures, mode } = state;
   const categories = settings.categories ?? [];
 
-  const [checkingSession, setCheckingSession] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [adminPin, setAdminPin] = useState("");
   const [pinInput, setPinInput] = useState("");
@@ -138,33 +138,44 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   useEffect(() => {
     let active = true;
+    let storedPin: string | null = null;
+    try {
+      storedPin = window.sessionStorage.getItem(PIN_SESSION_KEY);
+    } catch {
+      return;
+    }
+    if (!storedPin) return;
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+    setCheckingSession(true);
+
     const checkStoredSession = async () => {
       try {
-        const storedPin = window.sessionStorage.getItem(PIN_SESSION_KEY);
-        if (!storedPin) {
-          if (active) setCheckingSession(false);
-          return;
-        }
         const res = await fetch("/api/admin/auth", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ pin: storedPin }),
+          signal: controller.signal,
         });
-        if (res.ok && active) {
+        if (res.ok && active && storedPin) {
           setAdminPin(storedPin);
           setUnlocked(true);
         } else {
           window.sessionStorage.removeItem(PIN_SESSION_KEY);
         }
       } catch {
-        // Ignora error de red al restaurar sesión
+        // Ignora timeout o error de red al restaurar sesión
       } finally {
+        window.clearTimeout(timeoutId);
         if (active) setCheckingSession(false);
       }
     };
     void checkStoredSession();
     return () => {
       active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
     };
   }, []);
 
