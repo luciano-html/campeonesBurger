@@ -1,5 +1,5 @@
--- Esquema completo para Campeones Burger en Supabase
--- Copiar y ejecutar completo en el SQL Editor de Supabase
+-- Esquema completo e idempotente para Campeones Burger en Supabase
+-- Podés borrar el editor, pegar este archivo entero y darle a Run en cada actualización
 
 create table if not exists public.store_settings (
   id integer primary key default 1,
@@ -16,7 +16,7 @@ create table if not exists public.store_settings (
   updated_at timestamptz not null default now()
 );
 
--- Migraciones idempotentes sobre tablas existentes
+-- Migraciones idempotentes sobre store_settings
 alter table public.store_settings add column if not exists burgers_section_title text not null default 'Hamburguesas';
 alter table public.store_settings add column if not exists categories jsonb;
 alter table public.store_settings drop column if exists estimated_time;
@@ -34,6 +34,7 @@ create table if not exists public.products (
   sort_order integer not null default 0
 );
 
+-- Habilita categorías dinámicas (elimina check fijo anterior si existe)
 alter table public.products drop constraint if exists products_category_check;
 
 create table if not exists public.orders (
@@ -58,7 +59,9 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 
+-- Migraciones idempotentes sobre orders
 alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
+alter table public.orders add column if not exists closure_id text;
 
 create table if not exists public.cash_closures (
   id text primary key,
@@ -104,41 +107,63 @@ alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.cash_closures enable row level security;
 
--- Políticas de acceso (idempotentes, sin DROP destructivo)
+-- Políticas de acceso (100% idempotentes)
 do $$
 begin
-  if not exists (select 1 from pg_policies where tablename = 'store_settings' and policyname = 'Public read settings') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public read settings') then
     create policy "Public read settings" on public.store_settings for select using (true);
   end if;
-  if not exists (select 1 from pg_policies where tablename = 'store_settings' and policyname = 'Public write settings') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public write settings') then
     create policy "Public write settings" on public.store_settings for all using (true) with check (true);
   end if;
 
-  if not exists (select 1 from pg_policies where tablename = 'products' and policyname = 'Public read products') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'Public read products') then
     create policy "Public read products" on public.products for select using (true);
   end if;
-  if not exists (select 1 from pg_policies where tablename = 'products' and policyname = 'Public write products') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'Public write products') then
     create policy "Public write products" on public.products for all using (true) with check (true);
   end if;
 
-  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public read orders') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public read orders') then
     create policy "Public read orders" on public.orders for select using (true);
   end if;
-  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public insert orders') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public insert orders') then
     create policy "Public insert orders" on public.orders for insert with check (true);
   end if;
-  if not exists (select 1 from pg_policies where tablename = 'orders' and policyname = 'Public update orders') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public update orders') then
     create policy "Public update orders" on public.orders for update using (true) with check (true);
   end if;
 
-  if not exists (select 1 from pg_policies where tablename = 'cash_closures' and policyname = 'Public read cash_closures') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'cash_closures' and policyname = 'Public read cash_closures') then
     create policy "Public read cash_closures" on public.cash_closures for select using (true);
   end if;
-  if not exists (select 1 from pg_policies where tablename = 'cash_closures' and policyname = 'Public insert cash_closures') then
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'cash_closures' and policyname = 'Public insert cash_closures') then
     create policy "Public insert cash_closures" on public.cash_closures for insert with check (true);
   end if;
 end $$;
 
+-- Storage bucket público y política idempotente para imágenes
+insert into storage.buckets (id, name, public)
+values ('imagenesBurguers', 'imagenesBurguers', true)
+on conflict (id) do update set public = true;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'storage'
+      and tablename = 'objects'
+      and policyname = 'Public upload imagenesBurguers'
+  ) then
+    create policy "Public upload imagenesBurguers"
+      on storage.objects
+      for all
+      using (bucket_id = 'imagenesBurguers')
+      with check (bucket_id = 'imagenesBurguers');
+  end if;
+end $$;
+
+-- Seed inicial de configuración (solo si aún no existe la fila id = 1)
 insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, burgers_section_title, schedule_label, closed_message, admin_pin)
 values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', 'Hamburguesas', 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
 on conflict (id) do nothing;
