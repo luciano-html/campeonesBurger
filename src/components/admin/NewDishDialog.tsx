@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Minus, Plus, X } from "lucide-react";
+import { STANDARD_BREAD_OPTIONS } from "@/lib/supplies";
 import type { CategoryConfig, ProductCategory, ProductVariant } from "@/types/domain";
 
 interface NewDishDialogProps {
@@ -33,6 +34,7 @@ export function NewDishDialog({
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ProductCategory>(categories[0]?.id ?? "titulares");
   const [bread, setBread] = useState("Pan Brioche");
+  const [traysPerUnit, setTraysPerUnit] = useState(0);
   const [description, setDescription] = useState("");
   const [simplePrice, setSimplePrice] = useState("12500");
   const [doblePrice, setDoblePrice] = useState("14500");
@@ -85,6 +87,20 @@ export function NewDishDialog({
   );
   const isSinglePrice = selectedCategory?.pricing_mode === "single";
 
+  const handleCategorySelect = (nextCat: string) => {
+    setCategory(nextCat);
+    const catCfg = categories.find((c) => c.id === nextCat);
+    if (nextCat === "papas") {
+      setTraysPerUnit(1);
+      setBread("");
+    } else if (catCfg?.pricing_mode === "single") {
+      setTraysPerUnit(0);
+    } else {
+      setTraysPerUnit(0);
+      if (!bread.trim()) setBread("Pan Brioche");
+    }
+  };
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -106,6 +122,7 @@ export function NewDishDialog({
     setName("");
     setCategory(categories[0]?.id ?? "titulares");
     setBread("Pan Brioche");
+    setTraysPerUnit(0);
     setDescription("");
     setSimplePrice("12500");
     setDoblePrice("14500");
@@ -147,7 +164,8 @@ export function NewDishDialog({
         body: JSON.stringify({
           name: name.trim(),
           category,
-          bread: isSinglePrice ? null : bread.trim(),
+          bread: isSinglePrice ? null : bread.trim() || null,
+          trays_per_unit: traysPerUnit,
           description: description.trim(),
           imageDataUrl,
           variants,
@@ -218,7 +236,7 @@ export function NewDishDialog({
               <select
                 id={catId}
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => handleCategorySelect(e.target.value)}
                 className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
               >
                 {categories.map((cat) => (
@@ -232,9 +250,36 @@ export function NewDishDialog({
 
           {!isSinglePrice && (
             <div>
-              <label htmlFor={breadId} className="mb-1 block text-xs font-bold text-celeste-soft">
-                Tipo de pan
+              <label htmlFor={breadId} className="mb-1.5 block text-xs font-bold text-celeste-soft">
+                Tipo de pan (para conteo de insumos)
               </label>
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {STANDARD_BREAD_OPTIONS.map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setBread(option)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                      bread.trim().toLowerCase() === option.toLowerCase()
+                        ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                        : "border-navy-border bg-[#071426] text-celeste-soft hover:border-celeste/50"
+                    }`}
+                  >
+                    {option}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setBread("")}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                    bread.trim() === ""
+                      ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                      : "border-navy-border bg-[#071426] text-celeste-soft hover:border-celeste/50"
+                  }`}
+                >
+                  Sin pan
+                </button>
+              </div>
               <input
                 id={breadId}
                 type="text"
@@ -245,6 +290,38 @@ export function NewDishDialog({
               />
             </div>
           )}
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5">
+            <div>
+              <span className="block text-xs font-bold text-[#F8FAFC]">
+                Bandejas descartables por unidad
+              </span>
+              <span className="text-[11px] text-celeste-soft">
+                Se suma al conteo del cierre de caja
+              </span>
+            </div>
+            <div className="flex items-center rounded-lg border border-navy-border bg-[#0E213B]">
+              <button
+                type="button"
+                onClick={() => setTraysPerUnit((n) => Math.max(0, n - 1))}
+                aria-label="Restar bandeja"
+                className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <span className="w-7 text-center font-mono text-xs font-extrabold text-gold tabular-nums">
+                {traysPerUnit}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTraysPerUnit((n) => Math.min(20, n + 1))}
+                aria-label="Sumar bandeja"
+                className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
 
           <div>
             <label htmlFor={descId} className="mb-1 block text-xs font-bold text-celeste-soft">

@@ -35,12 +35,14 @@ import {
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { EarningsPanel } from "@/components/admin/EarningsPanel";
 import { EditOrderDialog } from "@/components/admin/EditOrderDialog";
+import { EditProductDialog } from "@/components/admin/EditProductDialog";
 import { NewComboDialog } from "@/components/admin/NewComboDialog";
 import { NewDishDialog } from "@/components/admin/NewDishDialog";
 import { PosOrderDialog } from "@/components/admin/PosOrderDialog";
 import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
 import { useAppState } from "@/hooks/useAppState";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
+import { calculateSuppliesSummary, getEffectiveTraysPerUnit } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
@@ -958,6 +960,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         {activeTab === "earnings" && (
           <EarningsPanel
             orders={orders}
+            products={products}
             closures={cash_closures}
             onRequestCloseCash={() => setCloseCashOpen(true)}
             onPrintOrder={(ord) => setTicketOrder(ord)}
@@ -1361,6 +1364,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       <CloseCashDialog
         open={closeCashOpen}
         orders={unclosedDeliveredOrders}
+        products={products}
         adminPin={adminPin}
         onClose={() => setCloseCashOpen(false)}
         onClosed={() => {
@@ -1777,6 +1781,7 @@ function MenuEditor({
   const [savedId, setSavedId] = useState<string | null>(null);
   const [newDishOpen, setNewDishOpen] = useState(false);
   const [newComboOpen, setNewComboOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -2033,25 +2038,41 @@ function MenuEditor({
                             </option>
                           ))}
                         </select>
-                        {product.bread ? (
-                          <span className="text-[11px] text-celeste-soft">· {product.bread}</span>
-                        ) : null}
+                        <span className="text-[11px] text-celeste-soft">
+                          {product.bread ? `· ${product.bread}` : "· Sin pan"}
+                          {getEffectiveTraysPerUnit(product) > 0
+                            ? ` · ${getEffectiveTraysPerUnit(product)} bandeja`
+                            : ""}
+                          {product.extra_supplies?.length
+                            ? ` · +${product.extra_supplies.length} insumo`
+                            : ""}
+                        </span>
                       </div>
                     )}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void handleToggleAvailable(product)}
-                  className={`shrink-0 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
-                    product.is_available
-                      ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
-                      : "border-red-400/45 bg-red-500/15 text-red-200"
-                  }`}
-                >
-                  {product.is_available ? "Disponible" : "Pausado"}
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProduct(product)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-celeste/40 bg-[#071426] px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-celeste" />
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleAvailable(product)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                      product.is_available
+                        ? "border-emerald-400/45 bg-emerald-500/15 text-emerald-200"
+                        : "border-red-400/45 bg-red-500/15 text-red-200"
+                    }`}
+                  >
+                    {product.is_available ? "Disponible" : "Pausado"}
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -2144,6 +2165,16 @@ function MenuEditor({
         onCreated={onSaved}
         onUnauthorized={onUnauthorized}
       />
+
+      <EditProductDialog
+        product={editingProduct}
+        allProducts={products}
+        categories={categories}
+        adminPin={adminPin}
+        onClose={() => setEditingProduct(null)}
+        onSaved={onSaved}
+        onUnauthorized={onUnauthorized}
+      />
     </section>
   );
 }
@@ -2151,6 +2182,7 @@ function MenuEditor({
 function CloseCashDialog({
   open,
   orders,
+  products,
   adminPin,
   onClose,
   onClosed,
@@ -2158,6 +2190,7 @@ function CloseCashDialog({
 }: {
   open: boolean;
   orders: Order[];
+  products: Product[];
   adminPin: string;
   onClose: () => void;
   onClosed: () => void;
@@ -2208,6 +2241,10 @@ function CloseCashDialog({
   const transferTotal = orders
     .filter((o) => o.payment_method === "transfer")
     .reduce((s, o) => s + o.total, 0);
+  const supplies = useMemo(
+    () => calculateSuppliesSummary(orders, products),
+    [orders, products]
+  );
 
   const handleConfirm = async () => {
     setSubmitting(true);
@@ -2278,6 +2315,40 @@ function CloseCashDialog({
               <span>Total acumulado</span>
               <span className="text-gold">{formatARS(total)}</span>
             </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">
+            <p className="font-extrabold uppercase tracking-wider text-celeste">
+              Conteo de insumos consumidos en este turno
+            </p>
+            <div className="flex justify-between">
+              <span className="text-celeste-soft">Medallones smash</span>
+              <span className="font-mono font-extrabold text-[#F8FAFC]">
+                {supplies.total_patties} u.
+              </span>
+            </div>
+            {supplies.breads.map((breadItem) => (
+              <div key={breadItem.name} className="flex justify-between">
+                <span className="text-celeste-soft">{breadItem.name}</span>
+                <span className="font-mono font-bold text-[#F8FAFC]">
+                  {breadItem.quantity} u.
+                </span>
+              </div>
+            ))}
+            <div className="flex justify-between">
+              <span className="text-celeste-soft">Bandejas descartables</span>
+              <span className="font-mono font-bold text-[#F8FAFC]">
+                {supplies.total_trays} u.
+              </span>
+            </div>
+            {supplies.extras.map((extra) => (
+              <div key={extra.name} className="flex justify-between">
+                <span className="text-celeste-soft">{extra.name}</span>
+                <span className="font-mono font-bold text-[#F8FAFC]">
+                  {extra.quantity} u.
+                </span>
+              </div>
+            ))}
           </div>
 
           {errorMsg && (

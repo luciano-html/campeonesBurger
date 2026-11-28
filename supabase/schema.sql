@@ -33,13 +33,17 @@ create table if not exists public.products (
   image_url text not null,
   variants jsonb not null,
   combo_items jsonb,
+  trays_per_unit integer,
+  extra_supplies jsonb,
   is_available boolean not null default true,
   sort_order integer not null default 0
 );
 
--- Habilita categorías dinámicas y combos en products
+-- Habilita categorías dinámicas, combos e insumos por producto
 alter table public.products drop constraint if exists products_category_check;
 alter table public.products add column if not exists combo_items jsonb;
+alter table public.products add column if not exists trays_per_unit integer;
+alter table public.products add column if not exists extra_supplies jsonb;
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
@@ -79,8 +83,12 @@ create table if not exists public.cash_closures (
   transfer_amount integer not null,
   delivery_fees_total integer not null,
   items_summary jsonb not null,
-  orders_detail jsonb not null
+  orders_detail jsonb not null,
+  supplies_summary jsonb
 );
+
+-- Migraciones idempotentes sobre cash_closures
+alter table public.cash_closures add column if not exists supplies_summary jsonb;
 
 -- Habilitar Realtime de forma segura (sin fallar si ya está agregada la tabla)
 do $$

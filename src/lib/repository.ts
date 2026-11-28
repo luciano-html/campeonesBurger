@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_CATEGORIES, INITIAL_PRODUCTS, INITIAL_SETTINGS } from "@/data/initial-catalog";
 import { sanitizeText, validateSafeImageInput } from "@/lib/security";
+import { calculateSuppliesSummary } from "@/lib/supplies";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
 import { buildWhatsappMessage } from "@/lib/whatsapp";
 import type {
@@ -19,6 +20,7 @@ import type {
   PaymentMethod,
   Product,
   ProductCategory,
+  ProductSupplyItem,
   ProductVariant,
   StoreSettings,
 } from "@/types/domain";
@@ -833,31 +835,123 @@ export async function updateStoreSettings(
   });
 }
 
+export interface UpdateProductInput {
+  is_available?: boolean;
+  name?: string;
+  category?: ProductCategory;
+  bread?: string | null;
+  description?: string;
+  imageDataUrl?: string | null;
+  variants?: ProductVariant[];
+  combo_items?: ComboComponentItem[] | null;
+  trays_per_unit?: number | null;
+  extra_supplies?: ProductSupplyItem[] | null;
+}
+
+function sanitizeSupplyItems(items?: ProductSupplyItem[] | null): ProductSupplyItem[] | null {
+  if (!Array.isArray(items) || items.length === 0) return null;
+  const cleaned = items
+    .map((entry) => ({
+      name: sanitizeText(entry?.name, 40),
+      quantity: Math.max(0, Math.min(50, Math.floor(Number(entry?.quantity) || 0))),
+    }))
+    .filter((entry) => entry.name.length > 0 && entry.quantity > 0);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export async function updateProduct(
   id: string,
-  patch: { is_available?: boolean; variants?: ProductVariant[]; category?: ProductCategory }
+  patch: UpdateProductInput
 ): Promise<Product | null> {
-  const cleanPatch: {
-    is_available?: boolean;
-    variants?: ProductVariant[];
-    category?: ProductCategory;
-  } = {};
+  const cleanPatch: Record<string, unknown> = {};
+  const state = await getAppState();
+  const currentProduct = state.products.find((p) => p.id === id) ?? null;
 
   if (typeof patch.is_available === "boolean") {
     cleanPatch.is_available = patch.is_available;
   }
-  if (Array.isArray(patch.variants)) {
-    cleanPatch.variants = patch.variants;
+  if (typeof patch.name === "string") {
+    const cleanName = sanitizeText(patch.name, 80);
+    if (!cleanName) throw new Error("El nombre del plato no puede quedar vacío.");
+    cleanPatch.name = cleanName;
   }
+  if (typeof patch.description === "string") {
+    const cleanDesc = sanitizeText(patch.description, 400);
+    if (!cleanDesc) throw new Error("La descripción no puede quedar vacía.");
+    cleanPatch.description = cleanDesc;
+  }
+
+  const targetCategory =
+    typeof patch.category === "string" && patch.category.trim()
+      ? sanitizeText(patch.category, 60)
+      : currentProduct?.category ?? "titulares";
+
   if (typeof patch.category === "string" && patch.category.trim()) {
-    const state = await getAppState();
-    const targetCat = patch.category.trim();
     const valid =
-      targetCat === "combos" || state.settings.categories.some((c) => c.id === targetCat);
+      targetCategory === "combos" ||
+      state.settings.categories.some((c) => c.id === targetCategory);
     if (!valid) {
       throw new Error("La categoría destino no existe.");
     }
-    cleanPatch.category = targetCat;
+    cleanPatch.category = targetCategory;
+  }
+
+  if (patch.bread !== undefined) {
+    cleanPatch.bread = patch.bread ? sanitizeText(patch.bread, 60) : null;
+  }
+
+  if (patch.imageDataUrl !== undefined) {
+    cleanPatch.image_url = await persistProductImage(id, targetCategory, patch.imageDataUrl);
+  }
+
+  if (Array.isArray(patch.variants)) {
+    const cleanVariants = patch.variants
+      .filter((v) => Number.isFinite(v.price) && v.price > 0)
+      .map((v) => ({
+        id: sanitizeText(v.id, 30) || "unico",
+        label: sanitizeText(v.label, 30) || "Precio",
+        patties: Math.max(0, Math.min(20, Math.floor(Number(v.patties) || 0))),
+        price: Math.round(v.price),
+        compareAtPrice:
+          v.compareAtPrice && Number.isFinite(v.compareAtPrice) && v.compareAtPrice > 0
+            ? Math.round(v.compareAtPrice)
+            : null,
+      }));
+    if (cleanVariants.length === 0) {
+      throw new Error("Indicá al menos una variante con precio mayor a 0.");
+    }
+    cleanPatch.variants = cleanVariants;
+  }
+
+  if (patch.combo_items !== undefined) {
+    cleanPatch.combo_items =
+      Array.isArray(patch.combo_items) && patch.combo_items.length > 0
+        ? patch.combo_items.map((ci) => ({
+            productId: sanitizeText(ci.productId, 80) || "item",
+            name: sanitizeText(ci.name, 80) || "Producto",
+            category: sanitizeText(ci.category, 60) || "titulares",
+            bread: ci.bread ? sanitizeText(ci.bread, 60) : null,
+            variantId: sanitizeText(ci.variantId, 40) || "unico",
+            variantLabel: sanitizeText(ci.variantLabel, 40) || "Precio",
+            patties: Math.max(0, Math.min(12, Math.floor(Number(ci.patties) || 0))),
+            quantity: Math.max(1, Math.min(20, Math.floor(Number(ci.quantity) || 1))),
+          }))
+        : null;
+  }
+
+  if (patch.trays_per_unit !== undefined) {
+    cleanPatch.trays_per_unit =
+      typeof patch.trays_per_unit === "number" && Number.isFinite(patch.trays_per_unit)
+        ? Math.max(0, Math.min(20, Math.floor(patch.trays_per_unit)))
+        : null;
+  }
+
+  if (patch.extra_supplies !== undefined) {
+    cleanPatch.extra_supplies = sanitizeSupplyItems(patch.extra_supplies);
+  }
+
+  if (Object.keys(cleanPatch).length === 0) {
+    return currentProduct;
   }
 
   if (isSupabaseConfigured()) {
@@ -870,25 +964,34 @@ export async function updateProduct(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Product;
-      if (error) throw new Error(error.message);
+      if (error) {
+        const msg = error.message?.toLowerCase() ?? "";
+        if (
+          msg.includes("trays_per_unit") ||
+          msg.includes("extra_supplies") ||
+          msg.includes("combo_items") ||
+          error.code === "42703" ||
+          error.code === "PGRST204"
+        ) {
+          throw new Error(
+            "Ejecutá el archivo schema.sql actualizado en Supabase para guardar los nuevos campos de insumos."
+          );
+        }
+        throw new Error(error.message);
+      }
     }
   }
 
   return enqueueWrite(async () => {
     const db = await readLocalDb();
-    const prod = db.products.find((p) => p.id === id);
-    if (!prod) return null;
-    if (cleanPatch.is_available !== undefined) {
-      prod.is_available = cleanPatch.is_available;
-    }
-    if (cleanPatch.variants !== undefined) {
-      prod.variants = cleanPatch.variants;
-    }
-    if (cleanPatch.category !== undefined) {
-      prod.category = cleanPatch.category;
-    }
+    const idx = db.products.findIndex((p) => p.id === id);
+    if (idx === -1) return null;
+    db.products[idx] = {
+      ...db.products[idx],
+      ...(cleanPatch as Partial<Product>),
+    };
     await writeLocalDb(db);
-    return prod;
+    return db.products[idx];
   });
 }
 
@@ -987,6 +1090,8 @@ export async function createProduct(input: {
   imageDataUrl?: string | null;
   variants: ProductVariant[];
   combo_items?: ComboComponentItem[] | null;
+  trays_per_unit?: number | null;
+  extra_supplies?: ProductSupplyItem[] | null;
 }): Promise<Product> {
   const validVariants = input.variants
     .filter((v) => Number.isFinite(v.price) && v.price > 0)
@@ -1029,27 +1134,41 @@ export async function createProduct(input: {
         }))
       : null;
 
+  const cleanTrays =
+    typeof input.trays_per_unit === "number" && Number.isFinite(input.trays_per_unit)
+      ? Math.max(0, Math.min(20, Math.floor(input.trays_per_unit)))
+      : null;
+  const cleanExtraSupplies = sanitizeSupplyItems(input.extra_supplies);
+
   const baseSlug = slugifyName(cleanName);
   const uniqueId = `${baseSlug}-${Date.now().toString().slice(-4)}`;
   const imageUrl = await persistProductImage(uniqueId, input.category, input.imageDataUrl);
   const maxOrder = state.products.reduce((max, p) => Math.max(max, p.sort_order), 0);
+
+  const resolvedBread = isCombo
+    ? input.bread
+      ? sanitizeText(input.bread, 60)
+      : null
+    : input.bread === null
+      ? null
+      : input.bread?.trim()
+        ? sanitizeText(input.bread, 60)
+        : catConfig?.pricing_mode === "single"
+          ? null
+          : "Pan Brioche";
 
   const product: Product = {
     id: uniqueId,
     slug: uniqueId,
     name: cleanName,
     category: input.category,
-    bread: isCombo
-      ? input.bread
-        ? sanitizeText(input.bread, 60)
-        : null
-      : catConfig?.pricing_mode === "single"
-        ? null
-        : sanitizeText(input.bread, 60) || "Pan Brioche",
+    bread: resolvedBread,
     description: cleanDescription,
     image_url: imageUrl,
     variants: validVariants,
     ...(cleanComboItems ? { combo_items: cleanComboItems } : {}),
+    ...(cleanTrays !== null ? { trays_per_unit: cleanTrays } : {}),
+    ...(cleanExtraSupplies ? { extra_supplies: cleanExtraSupplies } : {}),
     is_available: true,
     sort_order: isCombo ? 0 : maxOrder + 1,
   };
@@ -1068,11 +1187,13 @@ export async function createProduct(input: {
         if (
           error.code === "23514" ||
           msg.includes("combo_items") ||
+          msg.includes("trays_per_unit") ||
+          msg.includes("extra_supplies") ||
           error.code === "42703" ||
           error.code === "PGRST204"
         ) {
           throw new Error(
-            "Ejecutá primero el archivo schema.sql actualizado en Supabase para habilitar combos y categorías nuevas."
+            "Ejecutá primero el archivo schema.sql actualizado en Supabase para habilitar combos e insumos."
           );
         }
         throw new Error(error.message);
@@ -1203,7 +1324,7 @@ function getArgentinaDateKey(iso: string): string {
   }
 }
 
-function buildClosureFromOrders(openOrders: Order[]): CashClosure {
+function buildClosureFromOrders(openOrders: Order[], products: Product[]): CashClosure {
   const now = new Date().toISOString();
   const itemMap = new Map<string, CashClosureItemSummary>();
 
@@ -1264,10 +1385,13 @@ function buildClosureFromOrders(openOrders: Order[]): CashClosure {
       created_at: o.created_at,
       items: o.items,
     })),
+    supplies_summary: calculateSuppliesSummary(openOrders, products),
   };
 }
 
 export async function createCashClosure(): Promise<CashClosure> {
+  const state = await getAppState();
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
     if (supabase) {
@@ -1282,8 +1406,17 @@ export async function createCashClosure(): Promise<CashClosure> {
         if (openOrders.length === 0) {
           throw new Error("No hay pedidos entregados pendientes de cierre de caja.");
         }
-        const closure = buildClosureFromOrders(openOrders);
-        const { error: insertErr } = await supabase.from("cash_closures").insert(closure);
+        const closure = buildClosureFromOrders(openOrders, state.products);
+        let { error: insertErr } = await supabase.from("cash_closures").insert(closure);
+        if (insertErr) {
+          const msg = insertErr.message?.toLowerCase() ?? "";
+          if (msg.includes("supplies_summary") || insertErr.code === "42703" || insertErr.code === "PGRST204") {
+            const { supplies_summary: _omit, ...legacyClosure } = closure;
+            void _omit;
+            const retry = await supabase.from("cash_closures").insert(legacyClosure);
+            insertErr = retry.error;
+          }
+        }
         if (!insertErr) {
           const codes = openOrders.map((o) => o.code);
           await supabase
@@ -1305,7 +1438,7 @@ export async function createCashClosure(): Promise<CashClosure> {
       throw new Error("No hay pedidos entregados pendientes de cierre de caja.");
     }
 
-    const closure = buildClosureFromOrders(openOrders);
+    const closure = buildClosureFromOrders(openOrders, db.products);
     for (const order of openOrders) {
       order.closure_id = closure.id;
     }

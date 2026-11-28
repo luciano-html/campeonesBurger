@@ -24,7 +24,8 @@ Este documento define el **corte funcional del MVP Demo** (lo mínimo indispensa
 - **Recepción en tiempo real:** Los pedidos enviados desde la app del cliente aparecen automáticamente en el tablero sin recargar la página.
 - **Flujo operativo de 4 estados con marcha atrás + scroll interno:** Cambio de estados (`Pendiente WSP` → `En preparación` → `En reparto` → `Entregado`) con botón **"Atrás"** en cada comanda y scroll propio por columna cuando se acumulan +3 pedidos.
 - **Alta real de platos (`+ Cargar plato`):** Creación de nuevos productos (Refuerzos, Titulares o Papas) con subida de foto y precios por tamaño desde `Carta y Precios`.
-- **Cierre de Caja y Ganancias por fecha:** Botón **"Cerrar caja"** junto a `Entregado` que acumula los pedidos entregados (Efectivo vs. Transferencia) y pestaña **Ganancias** con historial por fecha y detalle de lo vendido.
+- **Cierre de Caja, Conteo de Insumos y Ganancias por fecha:** Botón **"Cerrar caja"** junto a `Entregado` que acumula ventas (Efectivo vs. Transferencia), calcula **automáticamente los insumos consumidos en la noche** (medallones smash, panes por tipo, bandejas e insumos extra configurables por producto) y guarda el historial en **Ganancias**.
+- **Edición completa de productos (`Editar completo`):** Edición de nombre, foto, descripción, categoría, tipo de pan, medallones por variante, precios, bandejas descartables e insumos adicionales de cada burger/combo.
 - **Ticket / Comanda física para el planchero:** Vista de impresión limpia (formato térmico 58mm/80mm) con detalle de burger, tamaño, **Comentarios del cliente** y modalidad de entrega, para que el gestor le pase el ticket impreso al planchero *(el planchero no usa pantalla)*.
 - **Controles rápidos de operación (Desktop/Mobile):**
   - Switch de **Local Abierto / Cerrado**.
@@ -55,9 +56,7 @@ Este documento define el **corte funcional del MVP Demo** (lo mínimo indispensa
 - **Carga rápida manual (POS de mostrador):** Formulario express para cargar desde el mostrador pedidos de clientes que escriban directo al WhatsApp o pidan de forma presencial sin pasar por la app web.
 
 ### E. Caja, Stock e Informes Gerenciales
-- **Cierre de caja nocturno e historial por turno:** Arqueo separado entre **Efectivo** y **Transferencia**, registro de egresos de caja chica y saldo final.
-- **Conteo automático de insumos por noche:** Cálculo exacto de cantidad de medallones smash, panes Brioche, panes Bimbo Artesanal y bandejas consumidas en cada jornada.
-- **Analítica y reportes:** Ranking de burgers más vendidas, ticket promedio, horarios pico (dentro de la ventana 20:30–23:30) y exportación a planilla.
+- **Analítica avanzada:** Ranking de burgers más vendidas, ticket promedio, horarios pico (dentro de la ventana 20:30–23:30), egresos de caja chica y exportación a planilla.
 
 ### F. Administración Avanzada de Catálogo y Usuarios
 - **Actualización masiva de precios:** Aumento porcentual global o por categoría en un solo clic y programación de precios promocionales tachados por rango de fechas.

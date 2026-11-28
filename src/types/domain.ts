@@ -29,6 +29,11 @@ export interface ComboComponentItem {
   quantity: number;
 }
 
+export interface ProductSupplyItem {
+  name: string;
+  quantity: number;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -39,6 +44,8 @@ export interface Product {
   image_url: string;
   variants: ProductVariant[];
   combo_items?: ComboComponentItem[] | null;
+  trays_per_unit?: number | null;
+  extra_supplies?: ProductSupplyItem[] | null;
   is_available: boolean;
   sort_order: number;
 }
@@ -123,6 +130,18 @@ export interface CashClosureOrderDetail {
   items: OrderItem[];
 }
 
+export interface CashClosureSupplyEntry {
+  name: string;
+  quantity: number;
+}
+
+export interface CashClosureSuppliesSummary {
+  total_patties: number;
+  breads: CashClosureSupplyEntry[];
+  total_trays: number;
+  extras: CashClosureSupplyEntry[];
+}
+
 export interface CashClosure {
   id: string;
   closed_at: string;
@@ -134,6 +153,7 @@ export interface CashClosure {
   delivery_fees_total: number;
   items_summary: CashClosureItemSummary[];
   orders_detail: CashClosureOrderDetail[];
+  supplies_summary?: CashClosureSuppliesSummary | null;
 }
 
 export interface AppStateSnapshot {
