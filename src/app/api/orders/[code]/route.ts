@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getAppState, getOrderByCode, updateOrderStatus } from "@/lib/repository";
+import { getAppState, getOrderByCode, updateOrderFields } from "@/lib/repository";
 import type { OrderStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +37,10 @@ export async function PATCH(
 ) {
   try {
     const { code } = await params;
-    const body = (await request.json()) as { status?: OrderStatus };
+    const body = (await request.json()) as {
+      status?: OrderStatus;
+      wsp_confirmed?: boolean;
+    };
     const valid: OrderStatus[] = [
       "pending_wsp",
       "preparing",
@@ -45,10 +48,21 @@ export async function PATCH(
       "completed",
       "cancelled",
     ];
-    if (!body.status || !valid.includes(body.status)) {
-      return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+    const patch: { status?: OrderStatus; wsp_confirmed?: boolean } = {};
+    if (body.status !== undefined) {
+      if (!valid.includes(body.status)) {
+        return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+      }
+      patch.status = body.status;
     }
-    const order = await updateOrderStatus(code, body.status);
+    if (typeof body.wsp_confirmed === "boolean") {
+      patch.wsp_confirmed = body.wsp_confirmed;
+    }
+    if (patch.status === undefined && patch.wsp_confirmed === undefined) {
+      return NextResponse.json({ error: "Sin cambios válidos" }, { status: 400 });
+    }
+
+    const order = await updateOrderFields(code, patch);
     if (!order) {
       return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
     }

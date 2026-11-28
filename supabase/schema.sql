@@ -44,6 +44,7 @@ create table if not exists public.orders (
   total integer not null,
   status text not null default 'pending_wsp' check (status in ('pending_wsp', 'preparing', 'delivering', 'completed', 'cancelled')),
   whatsapp_message text not null,
+  wsp_confirmed boolean not null default false,
   closure_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

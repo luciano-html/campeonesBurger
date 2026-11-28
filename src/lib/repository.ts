@@ -269,6 +269,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         total,
         status: "pending_wsp" as OrderStatus,
         whatsapp_message: whatsappMessage,
+        wsp_confirmed: false,
         closure_id: null,
         created_at: now,
         updated_at: now,
@@ -318,6 +319,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       total,
       status: "pending_wsp",
       whatsapp_message: whatsappMessage,
+      wsp_confirmed: false,
       closure_id: null,
       created_at: now,
       updated_at: now,
@@ -335,14 +337,19 @@ export async function getOrderByCode(code: string): Promise<Order | null> {
   return state.orders.find((o) => o.code.toUpperCase() === cleanCode) ?? null;
 }
 
-export async function updateOrderStatus(code: string, status: OrderStatus): Promise<Order | null> {
+export async function updateOrderFields(
+  code: string,
+  patch: { status?: OrderStatus; wsp_confirmed?: boolean }
+): Promise<Order | null> {
   const cleanCode = code.toUpperCase().replace(/^#/, "");
+  const now = new Date().toISOString();
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
     if (supabase) {
       const { data, error } = await supabase
         .from("orders")
-        .update({ status, updated_at: new Date().toISOString() })
+        .update({ ...patch, updated_at: now })
         .eq("code", cleanCode)
         .select("*")
         .maybeSingle();
@@ -354,8 +361,11 @@ export async function updateOrderStatus(code: string, status: OrderStatus): Prom
     const db = await readLocalDb();
     const order = db.orders.find((o) => o.code.toUpperCase() === cleanCode);
     if (!order) return null;
-    order.status = status;
-    order.updated_at = new Date().toISOString();
+    if (patch.status) order.status = patch.status;
+    if (typeof patch.wsp_confirmed === "boolean") {
+      order.wsp_confirmed = patch.wsp_confirmed;
+    }
+    order.updated_at = now;
     await writeLocalDb(db);
     return order;
   });

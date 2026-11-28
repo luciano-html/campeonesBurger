@@ -181,6 +181,22 @@ export function AdminClient({ initialState }: AdminClientProps) {
     }
   };
 
+  const handleToggleWspConfirmed = async (code: string, nextConfirmed: boolean) => {
+    setBusyOrderCode(code);
+    try {
+      const res = await fetch(`/api/orders/${code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wsp_confirmed: nextConfirmed }),
+      });
+      if (res.ok) {
+        await refresh();
+      }
+    } finally {
+      setBusyOrderCode(null);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     const res = await fetch("/api/settings", {
@@ -515,6 +531,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         key={order.id}
                         order={order}
                         busy={busyOrderCode === order.code}
+                        onToggleWsp={() =>
+                          handleToggleWspConfirmed(order.code, !order.wsp_confirmed)
+                        }
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
                         advanceLabel="Confirmar a cocina"
                         onCancel={() => handleOrderStatus(order.code, "cancelled")}
@@ -811,6 +830,7 @@ function EmptyColumn({ text }: { text: string }) {
 function OrderCard({
   order,
   busy,
+  onToggleWsp,
   onRevert,
   revertLabel,
   onAdvance,
@@ -820,6 +840,7 @@ function OrderCard({
 }: {
   order: Order;
   busy: boolean;
+  onToggleWsp?: () => void;
   onRevert?: () => void;
   revertLabel?: string;
   onAdvance?: () => void;
@@ -924,6 +945,31 @@ function OrderCard({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
+        {onToggleWsp && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onToggleWsp}
+            className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
+              order.wsp_confirmed
+                ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                : "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"
+            }`}
+          >
+            {order.wsp_confirmed ? (
+              <>
+                <Check className="h-3.5 w-3.5" />
+                Venta concretada
+              </>
+            ) : (
+              <>
+                <X className="h-3.5 w-3.5" />
+                Sin conciliar WSP
+              </>
+            )}
+          </button>
+        )}
+
         {onRevert && revertLabel && (
           <button
             type="button"

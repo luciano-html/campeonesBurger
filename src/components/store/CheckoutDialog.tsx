@@ -121,6 +121,27 @@ export function CheckoutDialog({
     }
   };
 
+  const handleFieldKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    e.preventDefault();
+    const form = e.currentTarget.form;
+    if (!form) return;
+    const fields = Array.from(
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        "input:not([type='hidden']):not(:disabled), textarea:not(:disabled)"
+      )
+    );
+    const currentIndex = fields.indexOf(e.currentTarget);
+    const nextField = currentIndex >= 0 ? fields[currentIndex + 1] : null;
+    if (nextField) {
+      nextField.focus();
+    } else {
+      e.currentTarget.blur();
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings.is_open) {
@@ -330,9 +351,11 @@ export function CheckoutDialog({
                   name="name"
                   type="text"
                   autoComplete="name"
+                  enterKeyHint="next"
                   required
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
+                  onKeyDown={handleFieldKeyDown}
                   placeholder="Ej: Lucas Gómez"
                   className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                 />
@@ -348,9 +371,11 @@ export function CheckoutDialog({
                   type="tel"
                   inputMode="tel"
                   autoComplete="tel"
+                  enterKeyHint="next"
                   required
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
+                  onKeyDown={handleFieldKeyDown}
                   placeholder="Ej: 342 512 3456"
                   className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                 />
@@ -369,10 +394,12 @@ export function CheckoutDialog({
                       id={addressId}
                       name="street-address"
                       autoComplete="street-address"
+                      enterKeyHint="next"
                       rows={2}
                       required
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
+                      onKeyDown={handleFieldKeyDown}
                       placeholder="Calle y altura (ej: Av. 7 de Marzo 1840)"
                       className="w-full resize-none rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                     />
@@ -387,8 +414,10 @@ export function CheckoutDialog({
                     <input
                       id={notesId}
                       type="text"
+                      enterKeyHint={paymentMethod === "cash" ? "next" : "done"}
                       value={addressNotes}
                       onChange={(e) => setAddressNotes(e.target.value)}
+                      onKeyDown={handleFieldKeyDown}
                       placeholder="Casa de rejas negras, timbre 2..."
                       className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                     />
@@ -465,8 +494,10 @@ export function CheckoutDialog({
                     id={cashId}
                     type="text"
                     inputMode="numeric"
+                    enterKeyHint="done"
                     value={cashTendered}
                     onChange={(e) => setCashTendered(e.target.value)}
+                    onKeyDown={handleFieldKeyDown}
                     placeholder="Ej: 20000"
                     className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none tabular-nums"
                   />

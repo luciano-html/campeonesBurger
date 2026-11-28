@@ -68,6 +68,7 @@ export interface Order {
   total: number;
   status: OrderStatus;
   whatsapp_message: string;
+  wsp_confirmed?: boolean;
   closure_id?: string | null;
   created_at: string;
   updated_at: string;

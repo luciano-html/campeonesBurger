@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clock, MapPin, Plus, ShieldCheck, ShoppingBag } from "lucide-react";
+import { Clock, MapPin, Plus, ShoppingBag } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ProductDialog } from "@/components/store/ProductDialog";
@@ -114,14 +113,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
               </div>
             </div>
           </div>
-
-          <Link
-            href="/admin"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-navy-border bg-navy-surface px-3 py-2 text-xs font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
-          >
-            <ShieldCheck className="h-4 w-4 text-celeste" />
-            <span>Gestión</span>
-          </Link>
         </div>
       </header>
 
