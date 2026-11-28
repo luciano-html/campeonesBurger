@@ -50,6 +50,7 @@ export function EditOrderDialog({
   onUnauthorized,
 }: EditOrderDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const initializedOrderIdRef = useRef<string | null>(null);
   const titleId = useId();
   const nameId = useId();
   const phoneId = useId();
@@ -74,7 +75,14 @@ export function EditOrderDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (order) {
+    if (!order) {
+      initializedOrderIdRef.current = null;
+      if (dialog.open) dialog.close();
+      return;
+    }
+
+    if (initializedOrderIdRef.current !== order.id) {
+      initializedOrderIdRef.current = order.id;
       setCustomerName(order.customer_name);
       setCustomerPhone(order.customer_phone);
       setFulfillmentType(order.fulfillment_type);
@@ -91,10 +99,9 @@ export function EditOrderDialog({
       setQuery("");
       setCategoryFilter("all");
       setErrorMsg(null);
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
     }
+
+    if (!dialog.open) dialog.showModal();
   }, [order]);
 
   // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)

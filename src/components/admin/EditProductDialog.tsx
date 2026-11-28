@@ -12,6 +12,19 @@ import type {
   ProductVariant,
 } from "@/types/domain";
 
+interface DraftVariant {
+  id: string;
+  label: string;
+  pattiesInput: string;
+  priceInput: string;
+  compareAtInput: string;
+}
+
+interface DraftSupplyItem {
+  name: string;
+  quantityInput: string;
+}
+
 interface EditProductDialogProps {
   product: Product | null;
   allProducts: Product[];
@@ -32,6 +45,7 @@ export function EditProductDialog({
   onUnauthorized,
 }: EditProductDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const initializedProductIdRef = useRef<string | null>(null);
   const titleId = useId();
   const nameId = useId();
   const catId = useId();
@@ -44,8 +58,8 @@ export function EditProductDialog({
   const [description, setDescription] = useState("");
   const [bread, setBread] = useState("");
   const [traysPerUnit, setTraysPerUnit] = useState(0);
-  const [extraSupplies, setExtraSupplies] = useState<ProductSupplyItem[]>([]);
-  const [variants, setVariants] = useState<ProductVariant[]>([]);
+  const [extraSupplies, setExtraSupplies] = useState<DraftSupplyItem[]>([]);
+  const [variants, setVariants] = useState<DraftVariant[]>([]);
   const [comboItems, setComboItems] = useState<ComboComponentItem[]>([]);
   const [newComboProdId, setNewComboProdId] = useState("");
   const [newComboVarId, setNewComboVarId] = useState("");
@@ -58,11 +72,19 @@ export function EditProductDialog({
     [allProducts]
   );
 
+  // Inicializa solo al abrir o cambiar de producto (nunca durante el polling de fondo)
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (product) {
+    if (!product) {
+      initializedProductIdRef.current = null;
+      if (dialog.open) dialog.close();
+      return;
+    }
+
+    if (initializedProductIdRef.current !== product.id) {
+      initializedProductIdRef.current = product.id;
       setName(product.name);
       setCategory(product.category);
       setDescription(product.description);
@@ -70,26 +92,39 @@ export function EditProductDialog({
       setTraysPerUnit(getEffectiveTraysPerUnit(product));
       setExtraSupplies(
         Array.isArray(product.extra_supplies)
-          ? product.extra_supplies.map((e) => ({ ...e }))
+          ? product.extra_supplies.map((e) => ({
+              name: e.name,
+              quantityInput: String(e.quantity),
+            }))
           : []
       );
-      setVariants(product.variants.map((v) => ({ ...v })));
+      setVariants(
+        product.variants.map((v) => ({
+          id: v.id,
+          label: v.label,
+          pattiesInput: String(v.patties),
+          priceInput: String(v.price),
+          compareAtInput: v.compareAtPrice ? String(v.compareAtPrice) : "",
+        }))
+      );
       setComboItems(
         Array.isArray(product.combo_items)
           ? product.combo_items.map((ci) => ({ ...ci }))
           : []
       );
-      if (baseProducts[0]) {
-        setNewComboProdId(baseProducts[0].id);
-        setNewComboVarId(baseProducts[0].variants[0]?.id ?? "");
-      }
       setNewImageDataUrl(null);
       setErrorMsg(null);
-      if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
     }
-  }, [product, baseProducts]);
+
+    if (!dialog.open) dialog.showModal();
+  }, [product]);
+
+  useEffect(() => {
+    if (!newComboProdId && baseProducts[0]) {
+      setNewComboProdId(baseProducts[0].id);
+      setNewComboVarId(baseProducts[0].variants[0]?.id ?? "");
+    }
+  }, [newComboProdId, baseProducts]);
 
   // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
   useEffect(() => {
@@ -138,22 +173,11 @@ export function EditProductDialog({
 
   const handleVariantChange = (
     idx: number,
-    field: "label" | "patties" | "price" | "compareAtPrice",
+    field: "label" | "pattiesInput" | "priceInput" | "compareAtInput",
     value: string
   ) => {
     setVariants((prev) =>
-      prev.map((v, i) => {
-        if (i !== idx) return v;
-        if (field === "label") return { ...v, label: value };
-        if (field === "patties") {
-          return { ...v, patties: Math.max(0, Math.min(20, Math.floor(Number(value) || 0))) };
-        }
-        if (field === "price") {
-          return { ...v, price: Math.max(0, Math.round(Number(value) || 0)) };
-        }
-        const num = Number(value);
-        return { ...v, compareAtPrice: num > 0 ? Math.round(num) : null };
-      })
+      prev.map((v, i) => (i === idx ? { ...v, [field]: value } : v))
     );
   };
 
@@ -163,9 +187,9 @@ export function EditProductDialog({
       {
         id: `var-${Date.now().toString().slice(-4)}`,
         label: "Nueva variante",
-        patties: 1,
-        price: prev[prev.length - 1]?.price ?? 12000,
-        compareAtPrice: null,
+        pattiesInput: "1",
+        priceInput: prev[prev.length - 1]?.priceInput || "12000",
+        compareAtInput: "",
       },
     ]);
   };
@@ -176,20 +200,16 @@ export function EditProductDialog({
   };
 
   const handleAddExtraSupply = () => {
-    setExtraSupplies((prev) => [...prev, { name: "", quantity: 1 }]);
+    setExtraSupplies((prev) => [...prev, { name: "", quantityInput: "1" }]);
   };
 
   const handleUpdateExtraSupply = (
     idx: number,
-    field: "name" | "quantity",
+    field: "name" | "quantityInput",
     value: string
   ) => {
     setExtraSupplies((prev) =>
-      prev.map((item, i) => {
-        if (i !== idx) return item;
-        if (field === "name") return { ...item, name: value };
-        return { ...item, quantity: Math.max(1, Math.min(50, Math.floor(Number(value) || 1))) };
-      })
+      prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
     );
   };
 
@@ -241,7 +261,19 @@ export function EditProductDialog({
     e.preventDefault();
     if (!product) return;
 
-    const validVariants = variants.filter((v) => v.price > 0 && v.label.trim().length > 0);
+    const validVariants: ProductVariant[] = variants
+      .map((v) => {
+        const parsedCompare = Number(v.compareAtInput) || 0;
+        return {
+          id: v.id,
+          label: v.label.trim(),
+          patties: Math.max(0, Math.min(20, Math.floor(Number(v.pattiesInput) || 0))),
+          price: Math.max(0, Math.round(Number(v.priceInput) || 0)),
+          compareAtPrice: parsedCompare > 0 ? Math.round(parsedCompare) : null,
+        };
+      })
+      .filter((v) => v.price > 0 && v.label.length > 0);
+
     if (validVariants.length === 0) {
       setErrorMsg("Dejá al menos una variante con nombre y precio mayor a 0.");
       return;
@@ -256,8 +288,11 @@ export function EditProductDialog({
     setErrorMsg(null);
 
     try {
-      const cleanExtras = extraSupplies
-        .map((eItem) => ({ name: eItem.name.trim(), quantity: eItem.quantity }))
+      const cleanExtras: ProductSupplyItem[] = extraSupplies
+        .map((eItem) => ({
+          name: eItem.name.trim(),
+          quantity: Math.max(0, Math.min(50, Math.floor(Number(eItem.quantityInput) || 0))),
+        }))
         .filter((eItem) => eItem.name.length > 0 && eItem.quantity > 0);
 
       const res = await fetch(`/api/products/${product.id}`, {
@@ -615,9 +650,9 @@ export function EditProductDialog({
                           type="number"
                           min={1}
                           max={50}
-                          value={extra.quantity}
+                          value={extra.quantityInput}
                           onChange={(e) =>
-                            handleUpdateExtraSupply(idx, "quantity", e.target.value)
+                            handleUpdateExtraSupply(idx, "quantityInput", e.target.value)
                           }
                           aria-label="Cantidad de insumo"
                           className="rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-center font-mono text-xs font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"
@@ -678,8 +713,8 @@ export function EditProductDialog({
                         type="number"
                         min={0}
                         max={20}
-                        value={v.patties}
-                        onChange={(e) => handleVariantChange(idx, "patties", e.target.value)}
+                        value={v.pattiesInput}
+                        onChange={(e) => handleVariantChange(idx, "pattiesInput", e.target.value)}
                         className="mt-1 w-full rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 font-mono text-xs font-bold text-celeste focus:border-celeste focus:outline-none tabular-nums"
                       />
                     </label>
@@ -691,8 +726,8 @@ export function EditProductDialog({
                         min={1}
                         step={100}
                         required
-                        value={v.price}
-                        onChange={(e) => handleVariantChange(idx, "price", e.target.value)}
+                        value={v.priceInput}
+                        onChange={(e) => handleVariantChange(idx, "priceInput", e.target.value)}
                         className="mt-1 w-full rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 font-mono text-xs font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"
                       />
                     </label>
@@ -703,10 +738,10 @@ export function EditProductDialog({
                         type="number"
                         min={0}
                         step={100}
-                        value={v.compareAtPrice ?? ""}
+                        value={v.compareAtInput}
                         placeholder="0"
                         onChange={(e) =>
-                          handleVariantChange(idx, "compareAtPrice", e.target.value)
+                          handleVariantChange(idx, "compareAtInput", e.target.value)
                         }
                         className="mt-1 w-full rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 font-mono text-xs font-bold text-celeste-soft focus:border-celeste focus:outline-none tabular-nums"
                       />

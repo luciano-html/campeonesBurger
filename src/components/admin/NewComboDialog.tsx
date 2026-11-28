@@ -33,6 +33,7 @@ export function NewComboDialog({
   onUnauthorized,
 }: NewComboDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const wasOpenRef = useRef(false);
   const titleId = useId();
   const nameId = useId();
   const descId = useId();
@@ -47,7 +48,7 @@ export function NewComboDialog({
 
   const [selectedProdId, setSelectedProdId] = useState<string>("");
   const [selectedVarId, setSelectedVarId] = useState<string>("");
-  const [addQty, setAddQty] = useState<number>(2);
+  const [addQtyInput, setAddQtyInput] = useState<string>("2");
   const [rows, setRows] = useState<DraftComboRow[]>([]);
 
   const [name, setName] = useState("");
@@ -63,14 +64,18 @@ export function NewComboDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      setErrorMsg(null);
-      if (!selectedProdId && baseProducts[0]) {
-        setSelectedProdId(baseProducts[0].id);
-        setSelectedVarId(baseProducts[0].variants[0]?.id ?? "");
+      if (!wasOpenRef.current) {
+        wasOpenRef.current = true;
+        setErrorMsg(null);
+        if (!selectedProdId && baseProducts[0]) {
+          setSelectedProdId(baseProducts[0].id);
+          setSelectedVarId(baseProducts[0].variants[0]?.id ?? "");
+        }
       }
       if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      wasOpenRef.current = false;
+      if (dialog.open) dialog.close();
     }
   }, [open, baseProducts, selectedProdId]);
 
@@ -113,7 +118,7 @@ export function NewComboDialog({
       currentProd.variants.find((v) => v.id === selectedVarId) ?? currentProd.variants[0];
     if (!variant) return;
 
-    const qty = Math.max(1, Math.min(20, Math.floor(addQty || 1)));
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(addQtyInput) || 1)));
     const key = `${currentProd.id}__${variant.id}`;
 
     setRows((prev) => {
@@ -195,6 +200,7 @@ export function NewComboDialog({
 
   const resetForm = () => {
     setRows([]);
+    setAddQtyInput("2");
     setName("");
     setDescription("");
     setPricingType("percent");
@@ -344,8 +350,8 @@ export function NewComboDialog({
                 aria-label="Cantidad"
                 min={1}
                 max={20}
-                value={addQty}
-                onChange={(e) => setAddQty(Number(e.target.value))}
+                value={addQtyInput}
+                onChange={(e) => setAddQtyInput(e.target.value)}
                 className="rounded-xl border border-navy-border bg-[#0E213B] px-2.5 py-2 text-center font-mono text-xs font-bold text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
               />
 

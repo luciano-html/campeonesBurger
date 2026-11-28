@@ -36,6 +36,7 @@ export function CheckoutDialog({
   onOrderCreated,
 }: CheckoutDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const wasOpenRef = useRef(false);
   const titleId = useId();
   const nameId = useId();
   const phoneId = useId();
@@ -76,10 +77,14 @@ export function CheckoutDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      setErrorMsg(null);
+      if (!wasOpenRef.current) {
+        wasOpenRef.current = true;
+        setErrorMsg(null);
+      }
       if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      wasOpenRef.current = false;
+      if (dialog.open) dialog.close();
     }
   }, [open]);
 

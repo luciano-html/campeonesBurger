@@ -53,6 +53,7 @@ export function PosOrderDialog({
   onUnauthorized,
 }: PosOrderDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const wasOpenRef = useRef(false);
   const titleId = useId();
   const nameId = useId();
   const phoneId = useId();
@@ -77,10 +78,14 @@ export function PosOrderDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open) {
-      setErrorMsg(null);
+      if (!wasOpenRef.current) {
+        wasOpenRef.current = true;
+        setErrorMsg(null);
+      }
       if (!dialog.open) dialog.showModal();
-    } else if (dialog.open) {
-      dialog.close();
+    } else {
+      wasOpenRef.current = false;
+      if (dialog.open) dialog.close();
     }
   }, [open]);
 

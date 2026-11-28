@@ -29,6 +29,7 @@ export function ProductDialog({
   onAddToCart,
 }: ProductDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const initializedProductIdRef = useRef<string | null>(null);
   const titleId = useId();
   const commentId = useId();
 
@@ -41,16 +42,22 @@ export function ProductDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (product) {
+    if (!product) {
+      initializedProductIdRef.current = null;
+      if (dialog.open) dialog.close();
+      return;
+    }
+
+    if (initializedProductIdRef.current !== product.id) {
+      initializedProductIdRef.current = product.id;
       setSelectedVariantId(product.variants[0]?.id ?? "");
       setSelectedFriesId(null);
       setQuantity(1);
       setComment("");
-      if (!dialog.open) {
-        dialog.showModal();
-      }
-    } else if (dialog.open) {
-      dialog.close();
+    }
+
+    if (!dialog.open) {
+      dialog.showModal();
     }
   }, [product]);
 

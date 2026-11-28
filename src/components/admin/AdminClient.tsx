@@ -116,7 +116,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
   // Registro de órdenes conocidas: evita sonar en cargas del gestor o retrocesos desde plancha
   const seenOrderIdsRef = useRef<Set<string>>(new Set(initialState.orders.map((o) => o.id)));
 
-  // Estado local del formulario de configuración
+  // Estado local del formulario de configuración (no pisar ediciones locales en curso)
+  const settingsDirtyRef = useRef(false);
   const [deliveryFeeInput, setDeliveryFeeInput] = useState(String(settings.delivery_fee));
   const [comboPapasPctInput, setComboPapasPctInput] = useState(
     String(settings.combo_papas_discount_pct ?? 10)
@@ -211,6 +212,13 @@ export function AdminClient({ initialState }: AdminClientProps) {
   }, [orders, soundEnabled, unlocked]);
 
   useEffect(() => {
+    if (activeTab !== "settings") {
+      settingsDirtyRef.current = false;
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (settingsDirtyRef.current) return;
     setDeliveryFeeInput(String(settings.delivery_fee));
     setComboPapasPctInput(String(settings.combo_papas_discount_pct ?? 10));
     setWhatsappInput(settings.whatsapp_number);
@@ -369,6 +377,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         // Ignora
       }
     }
+    settingsDirtyRef.current = false;
     setSettingsSaved(true);
     void refresh();
     window.setTimeout(() => setSettingsSaved(false), 2500);
@@ -1004,7 +1013,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       min={0}
                       step={100}
                       value={deliveryFeeInput}
-                      onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setDeliveryFeeInput(e.target.value);
+                      }}
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
                     />
                   </div>
@@ -1023,7 +1035,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       max={90}
                       step={1}
                       value={comboPapasPctInput}
-                      onChange={(e) => setComboPapasPctInput(e.target.value)}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setComboPapasPctInput(e.target.value);
+                      }}
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
                     />
                   </div>
@@ -1040,7 +1055,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       type="text"
                       maxLength={60}
                       value={burgersTitleInput}
-                      onChange={(e) => setBurgersTitleInput(e.target.value)}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setBurgersTitleInput(e.target.value);
+                      }}
                       placeholder="Ej: Hamburguesas"
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                     />
@@ -1057,7 +1075,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       id="cfg-wsp"
                       type="text"
                       value={whatsappInput}
-                      onChange={(e) => setWhatsappInput(e.target.value)}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setWhatsappInput(e.target.value);
+                      }}
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                     />
                   </div>
@@ -1074,7 +1095,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     id="cfg-alias"
                     type="text"
                     value={aliasInput}
-                    onChange={(e) => setAliasInput(e.target.value)}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setAliasInput(e.target.value);
+                    }}
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
                 </div>
@@ -1090,7 +1114,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     id="cfg-pickup"
                     type="text"
                     value={pickupInput}
-                    onChange={(e) => setPickupInput(e.target.value)}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setPickupInput(e.target.value);
+                    }}
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
                 </div>
@@ -1106,7 +1133,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     id="cfg-schedule"
                     type="text"
                     value={scheduleInput}
-                    onChange={(e) => setScheduleInput(e.target.value)}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setScheduleInput(e.target.value);
+                    }}
                     placeholder="Ej: Miércoles a Domingos · 20:30 a 23:30 hs"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
@@ -1123,7 +1153,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     id="cfg-closed-msg"
                     rows={2}
                     value={closedMessageInput}
-                    onChange={(e) => setClosedMessageInput(e.target.value)}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setClosedMessageInput(e.target.value);
+                    }}
                     placeholder="Ej: Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!"
                     className="w-full resize-none rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
@@ -1885,6 +1918,11 @@ function MenuEditor({
       return;
     }
     if (res.ok) {
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[product.id];
+        return next;
+      });
       setSavedId(product.id);
       onSaved();
       window.setTimeout(() => setSavedId(null), 2000);
@@ -2115,7 +2153,8 @@ function MenuEditor({
                       type="number"
                       min={0}
                       step={100}
-                      value={v.price}
+                      value={v.price === 0 ? "" : v.price}
+                      placeholder="0"
                       onChange={(e) => handlePriceChange(product, v.id, Number(e.target.value))}
                       className="w-full rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 font-mono text-sm font-bold text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
                     />
@@ -2201,7 +2240,16 @@ function MenuEditor({
         categories={categories}
         adminPin={adminPin}
         onClose={() => setEditingProduct(null)}
-        onSaved={onSaved}
+        onSaved={() => {
+          if (editingProduct) {
+            setDrafts((prev) => {
+              const next = { ...prev };
+              delete next[editingProduct.id];
+              return next;
+            });
+          }
+          onSaved();
+        }}
         onUnauthorized={onUnauthorized}
       />
     </section>

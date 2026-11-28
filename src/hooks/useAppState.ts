@@ -4,21 +4,29 @@ import { useCallback, useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-client";
 import type { AppStateSnapshot } from "@/types/domain";
 
+function getSnapshotFingerprint(data: AppStateSnapshot): string {
+  return JSON.stringify({
+    mode: data.mode,
+    settings: data.settings,
+    products: data.products,
+    orders: data.orders,
+    cash_closures: data.cash_closures,
+  });
+}
+
 export function useAppState(initialState: AppStateSnapshot) {
   const [state, setState] = useState<AppStateSnapshot>(initialState);
-  const [isSyncing, setIsSyncing] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      setIsSyncing(true);
       const res = await fetch("/api/state", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as AppStateSnapshot;
-      setState(data);
+      setState((prev) =>
+        getSnapshotFingerprint(prev) === getSnapshotFingerprint(data) ? prev : data
+      );
     } catch {
       // Mantiene el último estado válido si hay microcorte de red
-    } finally {
-      setIsSyncing(false);
     }
   }, []);
 
@@ -54,5 +62,5 @@ export function useAppState(initialState: AppStateSnapshot) {
     };
   }, [refresh, state.mode]);
 
-  return { state, setState, refresh, isSyncing };
+  return { state, setState, refresh, isSyncing: false };
 }
