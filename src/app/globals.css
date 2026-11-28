@@ -3,6 +3,9 @@
 @tailwind utilities;
 
 :root {
+  --font-barlow-condensed: "Barlow Condensed", sans-serif;
+  --font-manrope: "Manrope", system-ui, sans-serif;
+  --font-jetbrains-mono: "JetBrains Mono", monospace;
   --cb-navy-deep: #05101f;
   --cb-navy-surface: #0b1d36;
   --cb-navy-elevated: #112849;
