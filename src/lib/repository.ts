@@ -292,6 +292,19 @@ export interface CreateOrderInput {
   }>;
 }
 
+function getMaxOrderNumber(orders: Order[]): number {
+  let maxNum = 100;
+  for (const order of orders) {
+    const match = /^CB-(\d+)$/i.exec(order.code.trim());
+    if (!match) continue;
+    const num = Number.parseInt(match[1], 10);
+    if (Number.isFinite(num) && num < 100000 && num > maxNum) {
+      maxNum = num;
+    }
+  }
+  return maxNum;
+}
+
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const state = await getAppState();
   const settings = state.settings;
@@ -361,68 +374,84 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   if (state.mode === "supabase") {
     const supabase = createSupabaseServerClient();
     if (supabase) {
-      const codeNum = 100 + state.orders.length + 1 + Math.floor(Math.random() * 9);
-      const code = `CB-${codeNum}`;
-      const now = new Date().toISOString();
-      const whatsappMessage = buildWhatsappMessage({
-        code,
-        customerName,
-        customerPhone,
-        fulfillmentType: input.fulfillment_type,
-        address: cleanAddress,
-        addressNotes: cleanNotes,
-        paymentMethod: input.payment_method,
-        cashTendered: cleanCashTendered,
-        items: resolvedItems,
-        subtotal,
-        deliveryFee,
-        total,
-        settings,
-      });
+      const baseNum = getMaxOrderNumber(state.orders) + 1;
 
-      const payload = {
-        id: crypto.randomUUID(),
-        code,
-        customer_name: customerName,
-        customer_phone: customerPhone,
-        fulfillment_type: input.fulfillment_type,
-        address: cleanAddress,
-        address_notes: cleanNotes,
-        payment_method: input.payment_method,
-        cash_tendered: cleanCashTendered,
-        items: resolvedItems,
-        subtotal,
-        delivery_fee: deliveryFee,
-        total,
-        status: "pending_wsp" as OrderStatus,
-        whatsapp_message: whatsappMessage,
-        wsp_confirmed: isPos,
-        closure_id: null,
-        created_at: now,
-        updated_at: now,
-      };
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const code =
+          attempt < 6 ? `CB-${baseNum + attempt}` : `CB-${Date.now().toString().slice(-6)}`;
+        const now = new Date().toISOString();
+        const whatsappMessage = buildWhatsappMessage({
+          code,
+          customerName,
+          customerPhone,
+          fulfillmentType: input.fulfillment_type,
+          address: cleanAddress,
+          addressNotes: cleanNotes,
+          paymentMethod: input.payment_method,
+          cashTendered: cleanCashTendered,
+          items: resolvedItems,
+          subtotal,
+          deliveryFee,
+          total,
+          settings,
+        });
 
-      const { data, error } = await supabase.from("orders").insert(payload).select("*").single();
-      if (!error && data) {
-        return data as Order;
-      }
-      if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
-        const { wsp_confirmed: _omit, ...legacyPayload } = payload;
-        void _omit;
-        const retry = await supabase.from("orders").insert(legacyPayload).select("*").single();
-        if (!retry.error && retry.data) {
-          return retry.data as Order;
+        const payload = {
+          id: crypto.randomUUID(),
+          code,
+          customer_name: customerName,
+          customer_phone: customerPhone,
+          fulfillment_type: input.fulfillment_type,
+          address: cleanAddress,
+          address_notes: cleanNotes,
+          payment_method: input.payment_method,
+          cash_tendered: cleanCashTendered,
+          items: resolvedItems,
+          subtotal,
+          delivery_fee: deliveryFee,
+          total,
+          status: "pending_wsp" as OrderStatus,
+          whatsapp_message: whatsappMessage,
+          wsp_confirmed: isPos,
+          closure_id: null,
+          created_at: now,
+          updated_at: now,
+        };
+
+        const { data, error } = await supabase.from("orders").insert(payload).select("*").single();
+        if (!error && data) {
+          return data as Order;
+        }
+
+        let finalError = error;
+        if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
+          const { wsp_confirmed: _omit, ...legacyPayload } = payload;
+          void _omit;
+          const retry = await supabase.from("orders").insert(legacyPayload).select("*").single();
+          if (!retry.error && retry.data) {
+            return retry.data as Order;
+          }
+          finalError = retry.error;
+        }
+
+        const isUniqueViolation =
+          finalError?.code === "23505" ||
+          finalError?.message?.toLowerCase().includes("orders_code_key");
+        if (isUniqueViolation) {
+          continue;
+        }
+        if (finalError) {
+          throw new Error(finalError.message);
         }
       }
-      if (error) {
-        throw new Error(error.message);
-      }
+
+      throw new Error("No se pudo generar un código de pedido único. Intentá nuevamente.");
     }
   }
 
   return enqueueWrite(async () => {
     const db = await readLocalDb();
-    db.lastOrderNumber = (db.lastOrderNumber || 100) + 1;
+    db.lastOrderNumber = Math.max(db.lastOrderNumber || 100, getMaxOrderNumber(db.orders)) + 1;
     const code = `CB-${db.lastOrderNumber}`;
     const now = new Date().toISOString();
     const publicSettings = sanitizePublicSettings(db.settings);

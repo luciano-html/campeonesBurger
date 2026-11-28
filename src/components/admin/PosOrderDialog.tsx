@@ -276,7 +276,7 @@ export function PosOrderDialog({
       {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-4xl rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
+      className="m-auto w-full max-w-5xl rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[92dvh] flex-col">
         <div className="flex items-center justify-between border-b border-navy-border px-5 py-3.5">
@@ -298,7 +298,7 @@ export function PosOrderDialog({
           </button>
         </div>
 
-        <div className="grid flex-1 overflow-y-auto lg:grid-cols-[1.2fr,1fr] lg:overflow-hidden">
+        <div className="grid flex-1 overflow-y-auto lg:grid-cols-[1.35fr,1fr] lg:overflow-hidden">
           {/* Izquierda: Botonera táctil sin fotos */}
           <div className="flex flex-col border-b border-navy-border p-4 lg:border-b-0 lg:border-r lg:overflow-y-auto">
             <div className="relative">
@@ -352,7 +352,7 @@ export function PosOrderDialog({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#071426] px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-extrabold text-[#F8FAFC]">
+                      <p className="text-xs font-extrabold text-[#F8FAFC]">
                         {product.name}
                       </p>
                       <p className="text-[11px] text-celeste-soft">
@@ -367,7 +367,7 @@ export function PosOrderDialog({
                           type="button"
                           onClick={() => addOne(product, variant)}
                           title={`Agregar ${product.name} (${variant.label})`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-celeste/35 bg-navy-elevated px-2.5 py-1.5 text-[11px] font-extrabold text-[#F8FAFC] transition hover:border-gold hover:bg-gold hover:text-navy-deep tabular-nums"
+                          className="inline-flex items-center gap-1 rounded-lg border border-celeste/35 bg-navy-elevated px-2 py-1.5 text-[11px] font-extrabold text-[#F8FAFC] transition hover:border-gold hover:bg-gold hover:text-navy-deep tabular-nums"
                         >
                           {product.variants.length > 1 && (
                             <span className="text-celeste">{getShortVariantLabel(variant)}</span>
