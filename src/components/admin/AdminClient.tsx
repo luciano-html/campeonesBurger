@@ -43,7 +43,7 @@ import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
 import { useAppState } from "@/hooks/useAppState";
 import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
-import { calculateSuppliesSummary, getEffectiveTraysPerUnit } from "@/lib/supplies";
+import { calculateSuppliesSummary, getEffectiveTraysPerUnit, getOrderTotalPatties } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
@@ -490,6 +490,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   const pendingOrders = filteredOrders.filter((o) => o.status === "pending_wsp");
   const preparingOrders = filteredOrders.filter((o) => o.status === "preparing");
+  const preparingPatties = useMemo(
+    () => preparingOrders.reduce((sum, o) => sum + getOrderTotalPatties(o), 0),
+    [preparingOrders]
+  );
   const deliveringOrders = filteredOrders.filter((o) => o.status === "delivering");
   const completedOrders = filteredOrders.filter((o) => o.status === "completed" && !o.closure_id);
   const unclosedDeliveredOrders = orders.filter(
@@ -826,14 +830,21 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   mobileColumn !== "preparing" ? "hidden lg:block" : ""
                 }`}
               >
-                <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-navy-border pb-2">
                   <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
                     <span className="h-2 w-2 rounded-full bg-celeste" />
                     En preparación
                   </h2>
-                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
-                    {preparingOrders.length}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {preparingPatties > 0 && (
+                      <span className="rounded border border-celeste/40 bg-celeste/15 px-2 py-0.5 text-[11px] font-extrabold text-celeste tabular-nums">
+                        {preparingPatties} med. en plancha
+                      </span>
+                    )}
+                    <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                      {preparingOrders.length}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
@@ -1411,6 +1422,7 @@ function OrderCard({
   onPrint: () => void;
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
+  const orderPatties = getOrderTotalPatties(order);
   const cashChange =
     order.payment_method === "cash" && order.cash_tendered && order.cash_tendered > order.total
       ? order.cash_tendered - order.total
@@ -1435,6 +1447,11 @@ function OrderCard({
                 </>
               )}
             </span>
+            {orderPatties > 0 && (
+              <span className="rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[11px] font-bold text-celeste tabular-nums">
+                {orderPatties} med.
+              </span>
+            )}
             {!hasPhone && (
               <span className="rounded border border-celeste/35 bg-celeste/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-celeste">
                 Mostrador

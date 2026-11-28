@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Printer, X } from "lucide-react";
 import { formatTimeAR } from "@/lib/format";
+import { getOrderTotalPatties } from "@/lib/supplies";
 import type { Order } from "@/types/domain";
 
 interface ThermalTicketDialogProps {
@@ -11,23 +12,22 @@ interface ThermalTicketDialogProps {
   onClose: () => void;
 }
 
-function TicketReceiptContent({ order }: { order: Order }) {
-  const totalPatties = order.items.reduce((sum, item) => {
-    if (item.combo_items?.length) {
-      const comboPatties = item.combo_items.reduce(
-        (acc, sub) => acc + sub.patties * sub.quantity,
-        0
-      );
-      return sum + comboPatties * item.quantity;
-    }
-    return sum + item.patties * item.quantity;
-  }, 0);
+const TICKET_TOTALS_STORAGE_KEY = "cb_ticket_totals_v1";
+
+function TicketReceiptContent({
+  order,
+  showTotals,
+}: {
+  order: Order;
+  showTotals: boolean;
+}) {
+  const totalPatties = getOrderTotalPatties(order);
 
   const totalFries = order.items.reduce((sum, item) => {
     if (item.combo_items?.length) {
       const comboFries = item.combo_items
         .filter((sub) => sub.category === "papas")
-        .reduce((acc, sub) => acc + sub.quantity, 0);
+        .reduce((acc, sub) => acc + Math.max(1, sub.quantity), 0);
       return sum + comboFries * item.quantity;
     }
     return item.category === "papas" ? sum + item.quantity : sum;
@@ -35,75 +35,102 @@ function TicketReceiptContent({ order }: { order: Order }) {
 
   return (
     <div className="mx-auto w-full max-w-[302px] border border-slate-300 bg-white p-4 font-mono text-xs text-black shadow-md print:max-w-none print:border-none print:p-0 print:shadow-none">
-      <div className="border-b-2 border-dashed border-black pb-2 text-center">
+      {/* Cabecera */}
+      <div className="border-b-2 border-dashed border-black pb-2.5 text-center">
         <p className="text-sm font-bold uppercase tracking-wider">CAMPEONES BURGER</p>
         <p className="text-[11px] font-bold uppercase">COMANDA DE COCINA</p>
-      </div>
-
-      <div className="border-b-2 border-dashed border-black py-2.5 text-center">
-        <p className="text-2xl font-extrabold tracking-tight">#{order.code}</p>
-        <p className="mt-0.5 text-[11px] font-bold uppercase">
+        <p className="mt-1.5 text-2xl font-extrabold tracking-tight tabular-nums">#{order.code}</p>
+        <p className="mt-0.5 text-[11px] font-bold uppercase tabular-nums">
           {order.fulfillment_type === "delivery" ? "DELIVERY" : "RETIRA EN LOCAL"} ·{" "}
           {formatTimeAR(order.created_at)} HS
         </p>
-        <p className="mt-1 text-xs font-bold uppercase">{order.customer_name}</p>
-        {order.fulfillment_type === "delivery" && order.address && (
-          <p className="mt-0.5 text-[11px] font-bold">{order.address}</p>
+      </div>
+
+      {/* Cliente y dirección destacada */}
+      <div className="border-b-2 border-dashed border-black py-2.5 text-left">
+        <p className="text-xs font-extrabold uppercase">CLIENTE: {order.customer_name}</p>
+        {order.customer_phone.trim() && (
+          <p className="mt-0.5 text-[11px] font-bold tabular-nums">
+            TEL: {order.customer_phone.trim()}
+          </p>
         )}
-        {order.fulfillment_type === "delivery" && order.address_notes && (
-          <p className="mt-0.5 text-[10px]">REF: {order.address_notes}</p>
+
+        {order.fulfillment_type === "delivery" ? (
+          <div className="mt-2 border-2 border-black p-2">
+            <p className="text-[10px] font-extrabold uppercase tracking-wide">ENVIAR A:</p>
+            <p className="text-sm font-extrabold uppercase leading-snug">
+              {order.address?.trim() || "SIN DIRECCIÓN ESPECIFICADA"}
+            </p>
+            {order.address_notes?.trim() && (
+              <p className="mt-0.5 text-[11px] font-bold uppercase">
+                REF: {order.address_notes.trim()}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-1 text-xs font-extrabold uppercase">ENTREGA: RETIRA EN LOCAL</p>
         )}
       </div>
 
-      <div className="space-y-3 border-b-2 border-dashed border-black py-3">
-        {order.items.map((item, idx) => (
-          <div key={`${item.productId}-${idx}`} className="space-y-1">
-            <div className="flex items-start justify-between gap-2 text-sm font-extrabold uppercase leading-tight">
-              <span>
-                {item.quantity}x {item.name}
-              </span>
-              {!item.combo_items?.length && item.patties > 0 && <span>{item.variantLabel}</span>}
+      {/* Detalle limpio de hamburguesas / platos y modificaciones */}
+      <div
+        className={`space-y-3 py-3 ${
+          showTotals ? "border-b-2 border-dashed border-black" : ""
+        }`}
+      >
+        {order.items.map((item, idx) => {
+          const isCombo = Boolean(item.combo_items?.length);
+          const rightLabel = isCombo
+            ? "PROMO"
+            : item.patties > 0
+              ? item.variantLabel
+              : null;
+
+          return (
+            <div key={`${item.productId}-${idx}`} className="space-y-1.5">
+              <div className="flex items-start justify-between gap-2 text-sm font-extrabold uppercase leading-tight">
+                <span className="tabular-nums">
+                  {item.quantity}x {item.name}
+                </span>
+                {rightLabel && <span className="shrink-0">{rightLabel}</span>}
+              </div>
+
+              {item.combo_items?.length ? (
+                <div className="space-y-0.5 pl-2 text-xs font-bold uppercase tabular-nums">
+                  {item.combo_items.map((sub, sIdx) => (
+                    <p key={`${sub.productId}-${sIdx}`}>
+                      - {sub.quantity * item.quantity}x {sub.name}
+                      {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
+
+              {item.comment.trim() && (
+                <div className="border-2 border-black bg-neutral-100 px-2 py-1 text-xs font-extrabold uppercase">
+                  {item.comment.trim()}
+                </div>
+              )}
             </div>
-
-            {item.combo_items?.length ? (
-              <div className="space-y-1 pl-2 text-[11px] font-bold uppercase">
-                {item.combo_items.map((sub, sIdx) => (
-                  <p key={`${sub.productId}-${sIdx}`}>
-                    - {sub.quantity * item.quantity}x {sub.name}{" "}
-                    {sub.patties > 0 ? `(${sub.variantLabel})` : ""}
-                    {sub.bread ? ` · ${sub.bread}` : ""}
-                  </p>
-                ))}
-              </div>
-            ) : (
-              item.bread && (
-                <p className="text-[11px] font-bold uppercase">
-                  PAN: {item.bread} · {item.patties * item.quantity} MED.
-                </p>
-              )
-            )}
-
-            {item.comment.trim() && (
-              <div className="border-2 border-black bg-neutral-100 p-1.5 text-[11px] font-extrabold uppercase">
-                COMENTARIO: {item.comment.trim()}
-              </div>
-            )}
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      <div className="pt-2.5 text-xs font-extrabold uppercase">
-        <div className="flex justify-between">
-          <span>TOTAL MEDALLONES PLANCHA:</span>
-          <span>{totalPatties}</span>
+      {/* Pie opcional con total de medallones en plancha y papas */}
+      {showTotals && (
+        <div className="pt-2.5 text-xs font-extrabold uppercase tabular-nums">
+          <div className="flex justify-between">
+            <span>TOTAL MEDALLONES PLANCHA:</span>
+            <span>{totalPatties}</span>
+          </div>
+          {totalFries > 0 && (
+            <div className="mt-1 flex justify-between">
+              <span>BANDEJAS DE PAPAS:</span>
+              <span>{totalFries}</span>
+            </div>
+          )}
         </div>
-        {totalFries > 0 && (
-          <div className="mt-1 flex justify-between">
-            <span>BANDEJAS DE PAPAS:</span>
-            <span>{totalFries}</span>
-          </div>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -111,10 +138,20 @@ function TicketReceiptContent({ order }: { order: Order }) {
 export function ThermalTicketDialog({ order, onClose }: ThermalTicketDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const totalsCheckboxId = useId();
   const [mounted, setMounted] = useState(false);
+  const [showTotalsOnTicket, setShowTotalsOnTicket] = useState(true);
 
   useEffect(() => {
     setMounted(true);
+    try {
+      const saved = window.localStorage.getItem(TICKET_TOTALS_STORAGE_KEY);
+      if (saved === "false") {
+        setShowTotalsOnTicket(false);
+      }
+    } catch {
+      // Ignora error de storage
+    }
   }, []);
 
   useEffect(() => {
@@ -149,6 +186,17 @@ export function ThermalTicketDialog({ order, onClose }: ThermalTicketDialogProps
     return () => dialog.removeEventListener("click", handleBackdropClick);
   }, []);
 
+  const handleToggleTotals = (checked: boolean) => {
+    setShowTotalsOnTicket(checked);
+    try {
+      window.localStorage.setItem(TICKET_TOTALS_STORAGE_KEY, String(checked));
+    } catch {
+      // Ignora error de storage
+    }
+  };
+
+  const orderPatties = order ? getOrderTotalPatties(order) : 0;
+
   return (
     <>
       <dialog
@@ -174,8 +222,28 @@ export function ThermalTicketDialog({ order, onClose }: ThermalTicketDialogProps
               </button>
             </div>
 
-            <div className="max-h-[72dvh] overflow-y-auto bg-[#040B16] p-5">
-              <TicketReceiptContent order={order} />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy-border bg-[#071426] px-5 py-2.5 text-xs">
+              <span className="rounded border border-celeste/40 bg-celeste/15 px-2.5 py-1 font-extrabold text-celeste tabular-nums">
+                En plancha: {orderPatties} {orderPatties === 1 ? "medallón" : "medallones"}
+              </span>
+
+              <label
+                htmlFor={totalsCheckboxId}
+                className="inline-flex cursor-pointer items-center gap-2 font-semibold text-celeste-soft select-none"
+              >
+                <input
+                  id={totalsCheckboxId}
+                  type="checkbox"
+                  checked={showTotalsOnTicket}
+                  onChange={(e) => handleToggleTotals(e.target.checked)}
+                  className="h-4 w-4 accent-[#f5c518]"
+                />
+                <span>Incluir total de medallones al imprimir</span>
+              </label>
+            </div>
+
+            <div className="max-h-[68dvh] overflow-y-auto bg-[#040B16] p-5">
+              <TicketReceiptContent order={order} showTotals={showTotalsOnTicket} />
             </div>
 
             <div className="flex items-center justify-end gap-2 border-t border-navy-border px-5 py-3.5">
@@ -203,7 +271,7 @@ export function ThermalTicketDialog({ order, onClose }: ThermalTicketDialogProps
         order &&
         createPortal(
           <div id="thermal-ticket-print-root" aria-hidden="true">
-            <TicketReceiptContent order={order} />
+            <TicketReceiptContent order={order} showTotals={showTotalsOnTicket} />
           </div>,
           document.body
         )}

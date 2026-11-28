@@ -1,8 +1,24 @@
 import type {
   CashClosureSuppliesSummary,
+  Order,
   OrderItem,
   Product,
 } from "@/types/domain";
+
+export function getOrderTotalPatties(order: Pick<Order, "items">): number {
+  return order.items.reduce((sum, item) => {
+    const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
+    if (item.combo_items?.length) {
+      const comboPatties = item.combo_items.reduce(
+        (acc, sub) =>
+          acc + Math.max(0, Number(sub.patties) || 0) * Math.max(1, Math.floor(Number(sub.quantity) || 1)),
+        0
+      );
+      return sum + comboPatties * qty;
+    }
+    return sum + Math.max(0, Number(item.patties) || 0) * qty;
+  }, 0);
+}
 
 export const STANDARD_BREAD_OPTIONS = [
   "Pan Brioche",
