@@ -1,13 +1,16 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { INITIAL_PRODUCTS, INITIAL_SETTINGS } from "@/data/initial-catalog";
+import { DEFAULT_CATEGORIES, INITIAL_PRODUCTS, INITIAL_SETTINGS } from "@/data/initial-catalog";
+import { sanitizeText, validateSafeImageInput } from "@/lib/security";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
 import { buildWhatsappMessage } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
   CashClosure,
   CashClosureItemSummary,
+  CategoryConfig,
+  CategoryPricingMode,
   FulfillmentType,
   Order,
   OrderItem,
@@ -40,6 +43,63 @@ function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
   return next;
 }
 
+export function normalizeCategories(raw?: CategoryConfig[] | null): CategoryConfig[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_CATEGORIES;
+  }
+
+  const seen = new Set<string>();
+  const normalized: CategoryConfig[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item.id !== "string" || typeof item.name !== "string") continue;
+    const id = item.id.trim();
+    const name = sanitizeText(item.name, 40);
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+
+    if (id === "titulares") {
+      normalized.push({
+        id: "titulares",
+        name: "Hamburguesas",
+        pricing_mode: "burgers",
+        is_system: true,
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : 2,
+      });
+    } else {
+      normalized.push({
+        id,
+        name,
+        pricing_mode: item.pricing_mode === "single" ? "single" : "burgers",
+        is_system: Boolean(item.is_system),
+        sort_order: typeof item.sort_order === "number" ? item.sort_order : normalized.length + 1,
+      });
+    }
+  }
+
+  if (!seen.has("titulares")) {
+    normalized.push({
+      id: "titulares",
+      name: "Hamburguesas",
+      pricing_mode: "burgers",
+      is_system: true,
+      sort_order: 2,
+    });
+  }
+
+  return normalized.sort((a, b) => a.sort_order - b.sort_order);
+}
+
+export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
+  return {
+    ...INITIAL_SETTINGS,
+    ...settings,
+    burgers_section_title: sanitizeText(settings.burgers_section_title, 60) || "Hamburguesas",
+    categories: normalizeCategories(settings.categories),
+    admin_pin: "",
+  };
+}
+
 function mergeMissingSimpleVariants(products: Product[]): { products: Product[]; changed: boolean } {
   let changed = false;
   const initialMap = new Map(INITIAL_PRODUCTS.map((p) => [p.id, p]));
@@ -65,8 +125,16 @@ async function readLocalDb(): Promise<LocalDbSchema> {
     const parsed = JSON.parse(raw) as LocalDbSchema;
     const rawProducts = parsed.products?.length ? parsed.products : INITIAL_PRODUCTS;
     const { products, changed } = mergeMissingSimpleVariants(rawProducts);
+    const mergedSettings: StoreSettings = {
+      ...INITIAL_SETTINGS,
+      ...parsed.settings,
+      burgers_section_title:
+        sanitizeText(parsed.settings?.burgers_section_title, 60) ||
+        INITIAL_SETTINGS.burgers_section_title,
+      categories: normalizeCategories(parsed.settings?.categories),
+    };
     const db: LocalDbSchema = {
-      settings: { ...INITIAL_SETTINGS, ...parsed.settings },
+      settings: mergedSettings,
       products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       cash_closures: Array.isArray(parsed.cash_closures) ? parsed.cash_closures : [],
@@ -109,7 +177,17 @@ async function ensureSupabaseSeeded(): Promise<void> {
     .maybeSingle();
 
   if (!settingsRow) {
-    await supabase.from("store_settings").upsert(INITIAL_SETTINGS);
+    await supabase.from("store_settings").upsert({
+      id: INITIAL_SETTINGS.id,
+      is_open: INITIAL_SETTINGS.is_open,
+      delivery_fee: INITIAL_SETTINGS.delivery_fee,
+      whatsapp_number: INITIAL_SETTINGS.whatsapp_number,
+      transfer_alias: INITIAL_SETTINGS.transfer_alias,
+      pickup_address: INITIAL_SETTINGS.pickup_address,
+      schedule_label: INITIAL_SETTINGS.schedule_label,
+      closed_message: INITIAL_SETTINGS.closed_message,
+      admin_pin: INITIAL_SETTINGS.admin_pin,
+    });
   }
 
   const { count } = await supabase
@@ -119,6 +197,30 @@ async function ensureSupabaseSeeded(): Promise<void> {
   if (!count || count === 0) {
     await supabase.from("products").upsert(INITIAL_PRODUCTS);
   }
+}
+
+export async function getRawAdminPin(): Promise<string> {
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      try {
+        await ensureSupabaseSeeded();
+        const { data, error } = await supabase
+          .from("store_settings")
+          .select("admin_pin")
+          .eq("id", 1)
+          .maybeSingle();
+        if (!error && data && typeof data.admin_pin === "string" && data.admin_pin.trim()) {
+          return data.admin_pin.trim();
+        }
+      } catch {
+        // Fallback a DB local
+      }
+    }
+  }
+
+  const db = await readLocalDb();
+  return db.settings.admin_pin?.trim() || INITIAL_SETTINGS.admin_pin || "2022";
 }
 
 export async function getAppState(): Promise<AppStateSnapshot> {
@@ -141,7 +243,7 @@ export async function getAppState(): Promise<AppStateSnapshot> {
         if (!settingsRes.error && !productsRes.error && !ordersRes.error) {
           return {
             mode: "supabase",
-            settings: { ...INITIAL_SETTINGS, ...(settingsRes.data as StoreSettings) },
+            settings: sanitizePublicSettings(settingsRes.data as StoreSettings),
             products: ((productsRes.data as Product[]) || INITIAL_PRODUCTS).sort(
               (a, b) => a.sort_order - b.sort_order
             ),
@@ -153,7 +255,7 @@ export async function getAppState(): Promise<AppStateSnapshot> {
           };
         }
       } catch {
-        // Fallback automático a respaldo local en servidor si falla conexión cloud durante la demo
+        // Fallback automático a respaldo local en servidor si falla conexión cloud
       }
     }
   }
@@ -161,7 +263,7 @@ export async function getAppState(): Promise<AppStateSnapshot> {
   const db = await readLocalDb();
   return {
     mode: "local",
-    settings: db.settings,
+    settings: sanitizePublicSettings(db.settings),
     products: [...db.products].sort((a, b) => a.sort_order - b.sort_order),
     orders: [...db.orders].sort(
       (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -174,6 +276,7 @@ export async function getAppState(): Promise<AppStateSnapshot> {
 }
 
 export interface CreateOrderInput {
+  source?: "web" | "pos";
   customer_name: string;
   customer_phone: string;
   fulfillment_type: FulfillmentType;
@@ -192,9 +295,26 @@ export interface CreateOrderInput {
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const state = await getAppState();
   const settings = state.settings;
-  if (!settings.is_open) {
+  const isPos = input.source === "pos";
+
+  if (!isPos && !settings.is_open) {
     throw new Error("El local está cerrado en este momento. No se reciben pedidos.");
   }
+
+  const customerName = sanitizeText(input.customer_name, 80) || (isPos ? "Mostrador" : "");
+  const customerPhone = sanitizeText(input.customer_phone, 32);
+
+  if (!isPos && (!customerName || !customerPhone)) {
+    throw new Error("Ingresá tu nombre y teléfono para armar el pedido.");
+  }
+
+  const cleanAddress =
+    input.fulfillment_type === "delivery" ? sanitizeText(input.address, 180) : null;
+  if (input.fulfillment_type === "delivery" && !cleanAddress) {
+    throw new Error("Ingresá la dirección de entrega en Santo Tomé.");
+  }
+  const cleanNotes =
+    input.fulfillment_type === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
 
   const productsMap = new Map(state.products.map((p) => [p.id, p]));
 
@@ -208,7 +328,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     if (!variant) {
       throw new Error(`Variante inválida para "${product.name}".`);
     }
-    const qty = Math.max(1, Math.min(20, Math.floor(reqItem.quantity || 1)));
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(reqItem.quantity) || 1)));
     resolvedItems.push({
       productId: product.id,
       name: product.name,
@@ -219,7 +339,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       patties: variant.patties,
       unitPrice: variant.price,
       quantity: qty,
-      comment: (reqItem.comment || "").trim().slice(0, 220),
+      comment: sanitizeText(reqItem.comment, 220),
     });
   }
 
@@ -230,6 +350,13 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const subtotal = resolvedItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const deliveryFee = input.fulfillment_type === "delivery" ? settings.delivery_fee : 0;
   const total = subtotal + deliveryFee;
+  const cleanCashTendered =
+    input.payment_method === "cash" &&
+    typeof input.cash_tendered === "number" &&
+    Number.isFinite(input.cash_tendered) &&
+    input.cash_tendered > 0
+      ? Math.round(input.cash_tendered)
+      : null;
 
   if (state.mode === "supabase") {
     const supabase = createSupabaseServerClient();
@@ -239,13 +366,13 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       const now = new Date().toISOString();
       const whatsappMessage = buildWhatsappMessage({
         code,
-        customerName: input.customer_name.trim(),
-        customerPhone: input.customer_phone.trim(),
+        customerName,
+        customerPhone,
         fulfillmentType: input.fulfillment_type,
-        address: input.fulfillment_type === "delivery" ? (input.address || "").trim() : null,
-        addressNotes: input.fulfillment_type === "delivery" ? (input.address_notes || "").trim() : null,
+        address: cleanAddress,
+        addressNotes: cleanNotes,
         paymentMethod: input.payment_method,
-        cashTendered: input.payment_method === "cash" ? input.cash_tendered ?? null : null,
+        cashTendered: cleanCashTendered,
         items: resolvedItems,
         subtotal,
         deliveryFee,
@@ -256,20 +383,20 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       const payload = {
         id: crypto.randomUUID(),
         code,
-        customer_name: input.customer_name.trim(),
-        customer_phone: input.customer_phone.trim(),
+        customer_name: customerName,
+        customer_phone: customerPhone,
         fulfillment_type: input.fulfillment_type,
-        address: input.fulfillment_type === "delivery" ? (input.address || "").trim() : null,
-        address_notes: input.fulfillment_type === "delivery" ? (input.address_notes || "").trim() : null,
+        address: cleanAddress,
+        address_notes: cleanNotes,
         payment_method: input.payment_method,
-        cash_tendered: input.payment_method === "cash" ? input.cash_tendered ?? null : null,
+        cash_tendered: cleanCashTendered,
         items: resolvedItems,
         subtotal,
         delivery_fee: deliveryFee,
         total,
         status: "pending_wsp" as OrderStatus,
         whatsapp_message: whatsappMessage,
-        wsp_confirmed: false,
+        wsp_confirmed: isPos,
         closure_id: null,
         created_at: now,
         updated_at: now,
@@ -279,6 +406,17 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       if (!error && data) {
         return data as Order;
       }
+      if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
+        const { wsp_confirmed: _omit, ...legacyPayload } = payload;
+        void _omit;
+        const retry = await supabase.from("orders").insert(legacyPayload).select("*").single();
+        if (!retry.error && retry.data) {
+          return retry.data as Order;
+        }
+      }
+      if (error) {
+        throw new Error(error.message);
+      }
     }
   }
 
@@ -287,39 +425,40 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     db.lastOrderNumber = (db.lastOrderNumber || 100) + 1;
     const code = `CB-${db.lastOrderNumber}`;
     const now = new Date().toISOString();
+    const publicSettings = sanitizePublicSettings(db.settings);
     const whatsappMessage = buildWhatsappMessage({
       code,
-      customerName: input.customer_name.trim(),
-      customerPhone: input.customer_phone.trim(),
+      customerName,
+      customerPhone,
       fulfillmentType: input.fulfillment_type,
-      address: input.fulfillment_type === "delivery" ? (input.address || "").trim() : null,
-      addressNotes: input.fulfillment_type === "delivery" ? (input.address_notes || "").trim() : null,
+      address: cleanAddress,
+      addressNotes: cleanNotes,
       paymentMethod: input.payment_method,
-      cashTendered: input.payment_method === "cash" ? input.cash_tendered ?? null : null,
+      cashTendered: cleanCashTendered,
       items: resolvedItems,
       subtotal,
       deliveryFee,
       total,
-      settings: db.settings,
+      settings: publicSettings,
     });
 
     const order: Order = {
       id: crypto.randomUUID(),
       code,
-      customer_name: input.customer_name.trim(),
-      customer_phone: input.customer_phone.trim(),
+      customer_name: customerName,
+      customer_phone: customerPhone,
       fulfillment_type: input.fulfillment_type,
-      address: input.fulfillment_type === "delivery" ? (input.address || "").trim() : null,
-      address_notes: input.fulfillment_type === "delivery" ? (input.address_notes || "").trim() : null,
+      address: cleanAddress,
+      address_notes: cleanNotes,
       payment_method: input.payment_method,
-      cash_tendered: input.payment_method === "cash" ? input.cash_tendered ?? null : null,
+      cash_tendered: cleanCashTendered,
       items: resolvedItems,
       subtotal,
       delivery_fee: deliveryFee,
       total,
       status: "pending_wsp",
       whatsapp_message: whatsappMessage,
-      wsp_confirmed: false,
+      wsp_confirmed: isPos,
       closure_id: null,
       created_at: now,
       updated_at: now,
@@ -354,6 +493,12 @@ export async function updateOrderFields(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Order;
+      if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
+        throw new Error("Falta ejecutar la migración SQL de wsp_confirmed en Supabase.");
+      }
+      if (error) {
+        throw new Error(error.message);
+      }
     }
   }
 
@@ -375,16 +520,49 @@ export async function updateStoreSettings(
   patch: Partial<Omit<StoreSettings, "id" | "updated_at">>
 ): Promise<StoreSettings> {
   const now = new Date().toISOString();
+  const cleanPatch: Record<string, unknown> = { updated_at: now };
+
+  if (patch.is_open !== undefined) cleanPatch.is_open = patch.is_open;
+  if (patch.delivery_fee !== undefined) cleanPatch.delivery_fee = patch.delivery_fee;
+  if (patch.whatsapp_number !== undefined) cleanPatch.whatsapp_number = patch.whatsapp_number;
+  if (patch.transfer_alias !== undefined) cleanPatch.transfer_alias = patch.transfer_alias;
+  if (patch.pickup_address !== undefined) cleanPatch.pickup_address = patch.pickup_address;
+  if (patch.burgers_section_title !== undefined) {
+    cleanPatch.burgers_section_title = patch.burgers_section_title;
+  }
+  if (patch.categories !== undefined) {
+    cleanPatch.categories = normalizeCategories(patch.categories);
+  }
+  if (patch.schedule_label !== undefined) cleanPatch.schedule_label = patch.schedule_label;
+  if (patch.closed_message !== undefined) cleanPatch.closed_message = patch.closed_message;
+  if (patch.admin_pin !== undefined) cleanPatch.admin_pin = patch.admin_pin;
+
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
     if (supabase) {
       const { data, error } = await supabase
         .from("store_settings")
-        .update({ ...patch, updated_at: now })
+        .update(cleanPatch)
         .eq("id", 1)
         .select("*")
         .single();
-      if (!error && data) return data as StoreSettings;
+      if (!error && data) {
+        return sanitizePublicSettings(data as StoreSettings);
+      }
+      if (error) {
+        const msg = error.message?.toLowerCase() ?? "";
+        if (
+          msg.includes("categories") ||
+          msg.includes("burgers_section_title") ||
+          error.code === "42703" ||
+          error.code === "PGRST204"
+        ) {
+          throw new Error(
+            "Falta ejecutar la migración SQL en Supabase para guardar categorías o el título de sección."
+          );
+        }
+        throw new Error(error.message);
+      }
     }
   }
 
@@ -392,11 +570,15 @@ export async function updateStoreSettings(
     const db = await readLocalDb();
     db.settings = {
       ...db.settings,
-      ...patch,
+      ...(patch as Partial<StoreSettings>),
+      burgers_section_title:
+        sanitizeText(patch.burgers_section_title ?? db.settings.burgers_section_title, 60) ||
+        "Hamburguesas",
+      categories: normalizeCategories(patch.categories ?? db.settings.categories),
       updated_at: now,
     };
     await writeLocalDb(db);
-    return db.settings;
+    return sanitizePublicSettings(db.settings);
   });
 }
 
@@ -414,6 +596,7 @@ export async function updateProduct(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Product;
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -432,14 +615,41 @@ export async function updateProduct(
   });
 }
 
+export async function deleteProduct(id: string): Promise<boolean> {
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("products")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return Boolean(data);
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const before = db.products.length;
+    db.products = db.products.filter((p) => p.id !== id);
+    if (db.products.length === before) return false;
+    await writeLocalDb(db);
+    return true;
+  });
+}
+
 function slugifyName(name: string): string {
-  return name
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40) || "plato";
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "item"
+  );
 }
 
 const DEFAULT_BURGER_IMAGE =
@@ -452,13 +662,14 @@ async function persistProductImage(
   category: ProductCategory,
   imageDataUrl?: string | null
 ): Promise<string> {
-  if (!imageDataUrl) {
+  const safeImage = validateSafeImageInput(imageDataUrl);
+  if (!safeImage) {
     return category === "papas" ? DEFAULT_PAPAS_IMAGE : DEFAULT_BURGER_IMAGE;
   }
 
-  const match = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i.exec(imageDataUrl);
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i.exec(safeImage);
   if (!match) {
-    return imageDataUrl;
+    return safeImage;
   }
 
   const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
@@ -479,7 +690,7 @@ async function persistProductImage(
         if (pub?.publicUrl) return pub.publicUrl;
       }
     }
-    return imageDataUrl;
+    return safeImage;
   }
 
   try {
@@ -487,7 +698,7 @@ async function persistProductImage(
     await fs.writeFile(path.join(UPLOADS_DIR, filename), buffer);
     return `/images/uploads/${filename}`;
   } catch {
-    return imageDataUrl;
+    return safeImage;
   }
 }
 
@@ -499,25 +710,47 @@ export async function createProduct(input: {
   imageDataUrl?: string | null;
   variants: ProductVariant[];
 }): Promise<Product> {
-  const validVariants = input.variants.filter((v) => v.price > 0);
+  const validVariants = input.variants
+    .filter((v) => Number.isFinite(v.price) && v.price > 0)
+    .map((v) => ({
+      id: sanitizeText(v.id, 30) || "unico",
+      label: sanitizeText(v.label, 30) || "Precio",
+      patties: Math.max(0, Math.min(8, Math.floor(Number(v.patties) || 0))),
+      price: Math.round(v.price),
+      compareAtPrice: v.compareAtPrice ?? null,
+    }));
+
   if (validVariants.length === 0) {
     throw new Error("Indicá al menos un precio mayor a 0.");
   }
 
-  const baseSlug = slugifyName(input.name);
+  const state = await getAppState();
+  const catConfig = state.settings.categories.find((c) => c.id === input.category);
+  if (!catConfig) {
+    throw new Error("La categoría seleccionada no existe.");
+  }
+
+  const cleanName = sanitizeText(input.name, 80);
+  const cleanDescription = sanitizeText(input.description, 400);
+  if (!cleanName || !cleanDescription) {
+    throw new Error("Completá el nombre y descripción del plato.");
+  }
+
+  const baseSlug = slugifyName(cleanName);
   const uniqueId = `${baseSlug}-${Date.now().toString().slice(-4)}`;
   const imageUrl = await persistProductImage(uniqueId, input.category, input.imageDataUrl);
-
-  const state = await getAppState();
   const maxOrder = state.products.reduce((max, p) => Math.max(max, p.sort_order), 0);
 
   const product: Product = {
     id: uniqueId,
     slug: uniqueId,
-    name: input.name.trim(),
+    name: cleanName,
     category: input.category,
-    bread: input.category === "papas" ? null : input.bread?.trim() || "Pan Brioche",
-    description: input.description.trim(),
+    bread:
+      catConfig.pricing_mode === "single"
+        ? null
+        : sanitizeText(input.bread, 60) || "Pan Brioche",
+    description: cleanDescription,
     image_url: imageUrl,
     variants: validVariants,
     is_available: true,
@@ -533,6 +766,14 @@ export async function createProduct(input: {
         .select("*")
         .single();
       if (!error && data) return data as Product;
+      if (error) {
+        if (error.code === "23514") {
+          throw new Error(
+            "Ejecutá primero la migración SQL en Supabase para habilitar categorías nuevas."
+          );
+        }
+        throw new Error(error.message);
+      }
     }
   }
 
@@ -541,6 +782,103 @@ export async function createProduct(input: {
     db.products.push(product);
     await writeLocalDb(db);
     return product;
+  });
+}
+
+export async function createCategory(input: {
+  name: string;
+  pricing_mode: CategoryPricingMode;
+}): Promise<CategoryConfig[]> {
+  const cleanName = sanitizeText(input.name, 40);
+  if (cleanName.length < 2) {
+    throw new Error("El nombre de la categoría debe tener al menos 2 caracteres.");
+  }
+  if (cleanName.toLowerCase() === "hamburguesas") {
+    throw new Error("La categoría Hamburguesas ya existe y es fija.");
+  }
+
+  const state = await getAppState();
+  const exists = state.settings.categories.some(
+    (c) => c.name.toLowerCase() === cleanName.toLowerCase()
+  );
+  if (exists) {
+    throw new Error("Ya existe una categoría con ese nombre.");
+  }
+
+  const baseId = slugifyName(cleanName);
+  const collision =
+    baseId === "titulares" || state.settings.categories.some((c) => c.id === baseId);
+  const newId = collision ? `${baseId}-${Date.now().toString().slice(-3)}` : baseId;
+
+  const maxOrder = state.settings.categories.reduce(
+    (max, c) => Math.max(max, c.sort_order),
+    0
+  );
+
+  const nextCategories: CategoryConfig[] = [
+    ...state.settings.categories,
+    {
+      id: newId,
+      name: cleanName,
+      pricing_mode: input.pricing_mode === "single" ? "single" : "burgers",
+      is_system: false,
+      sort_order: maxOrder + 1,
+    },
+  ];
+
+  const updated = await updateStoreSettings({ categories: nextCategories });
+  return updated.categories;
+}
+
+export async function deleteCategory(
+  categoryId: string
+): Promise<{ categories: CategoryConfig[]; deletedProducts: number }> {
+  const cleanId = sanitizeText(categoryId, 60);
+  const state = await getAppState();
+  const target = state.settings.categories.find((c) => c.id === cleanId);
+  if (!target) {
+    throw new Error("Categoría no encontrada.");
+  }
+  if (target.is_system || target.id === "titulares") {
+    throw new Error("La categoría Hamburguesas es fija y no se puede eliminar.");
+  }
+
+  const nextCategories = state.settings.categories.filter((c) => c.id !== cleanId);
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data: deletedRows, error: delErr } = await supabase
+        .from("products")
+        .delete()
+        .eq("category", cleanId)
+        .select("id");
+      if (delErr) {
+        throw new Error(delErr.message);
+      }
+      const updated = await updateStoreSettings({ categories: nextCategories });
+      return {
+        categories: updated.categories,
+        deletedProducts: deletedRows?.length ?? 0,
+      };
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const before = db.products.length;
+    db.products = db.products.filter((p) => p.category !== cleanId);
+    const deletedProducts = before - db.products.length;
+    db.settings = {
+      ...db.settings,
+      categories: normalizeCategories(nextCategories),
+      updated_at: new Date().toISOString(),
+    };
+    await writeLocalDb(db);
+    return {
+      categories: db.settings.categories,
+      deletedProducts,
+    };
   });
 }
 

@@ -9,6 +9,7 @@ import {
   ChefHat,
   Clock,
   ExternalLink,
+  FolderPlus,
   Lock,
   MapPin,
   MessageCircle,
@@ -19,6 +20,7 @@ import {
   Settings,
   SlidersHorizontal,
   Store,
+  Trash2,
   TrendingUp,
   Truck,
   Undo2,
@@ -30,21 +32,32 @@ import {
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { EarningsPanel } from "@/components/admin/EarningsPanel";
 import { NewDishDialog } from "@/components/admin/NewDishDialog";
+import { PosOrderDialog } from "@/components/admin/PosOrderDialog";
 import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
 import { useAppState } from "@/hooks/useAppState";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
-import type { AppStateSnapshot, Order, OrderStatus, Product, ProductVariant } from "@/types/domain";
+import type {
+  AppStateSnapshot,
+  CategoryConfig,
+  CategoryPricingMode,
+  Order,
+  OrderStatus,
+  Product,
+  ProductVariant,
+} from "@/types/domain";
 
 interface AdminClientProps {
   initialState: AppStateSnapshot;
 }
 
-const PIN_SESSION_KEY = "cb_admin_unlocked_v1";
+const PIN_SESSION_KEY = "cb_admin_pin_v1";
 
 function playNewOrderChime() {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
@@ -69,8 +82,11 @@ function playNewOrderChime() {
 export function AdminClient({ initialState }: AdminClientProps) {
   const { state, setState, refresh } = useAppState(initialState);
   const { settings, products, orders, cash_closures, mode } = state;
+  const categories = settings.categories ?? [];
 
+  const [checkingSession, setCheckingSession] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
+  const [adminPin, setAdminPin] = useState("");
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState(false);
 
@@ -85,6 +101,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [ticketOrder, setTicketOrder] = useState<Order | null>(null);
   const [busyOrderCode, setBusyOrderCode] = useState<string | null>(null);
   const [closeCashOpen, setCloseCashOpen] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);
 
   const prevPendingCountRef = useRef<number>(
     orders.filter((o) => o.status === "pending_wsp").length
@@ -95,20 +112,60 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [whatsappInput, setWhatsappInput] = useState(settings.whatsapp_number);
   const [aliasInput, setAliasInput] = useState(settings.transfer_alias);
   const [pickupInput, setPickupInput] = useState(settings.pickup_address);
-  const [etaInput, setEtaInput] = useState(settings.estimated_time);
+  const [burgersTitleInput, setBurgersTitleInput] = useState(settings.burgers_section_title);
   const [scheduleInput, setScheduleInput] = useState(settings.schedule_label);
   const [closedMessageInput, setClosedMessageInput] = useState(settings.closed_message);
-  const [pinConfigInput, setPinConfigInput] = useState(settings.admin_pin);
+  const [pinConfigInput, setPinConfigInput] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  // Estado para gestor de categorías
+  const [newCatName, setNewCatName] = useState("");
+  const [newCatMode, setNewCatMode] = useState<CategoryPricingMode>("single");
+  const [catBusy, setCatBusy] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
+
+  const handleUnauthorized = () => {
+    try {
+      window.sessionStorage.removeItem(PIN_SESSION_KEY);
+    } catch {
+      // Ignora
+    }
+    setAdminPin("");
+    setUnlocked(false);
+  };
 
   useEffect(() => {
-    try {
-      if (window.sessionStorage.getItem(PIN_SESSION_KEY) === "1") {
-        setUnlocked(true);
+    let active = true;
+    const checkStoredSession = async () => {
+      try {
+        const storedPin = window.sessionStorage.getItem(PIN_SESSION_KEY);
+        if (!storedPin) {
+          if (active) setCheckingSession(false);
+          return;
+        }
+        const res = await fetch("/api/admin/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: storedPin }),
+        });
+        if (res.ok && active) {
+          setAdminPin(storedPin);
+          setUnlocked(true);
+        } else {
+          window.sessionStorage.removeItem(PIN_SESSION_KEY);
+        }
+      } catch {
+        // Ignora error de red al restaurar sesión
+      } finally {
+        if (active) setCheckingSession(false);
       }
-    } catch {
-      // Ignora storage error
-    }
+    };
+    void checkStoredSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -124,32 +181,46 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setWhatsappInput(settings.whatsapp_number);
     setAliasInput(settings.transfer_alias);
     setPickupInput(settings.pickup_address);
-    setEtaInput(settings.estimated_time);
+    setBurgersTitleInput(settings.burgers_section_title);
     setScheduleInput(settings.schedule_label);
     setClosedMessageInput(settings.closed_message);
-    setPinConfigInput(settings.admin_pin);
   }, [
     settings.delivery_fee,
     settings.whatsapp_number,
     settings.transfer_alias,
     settings.pickup_address,
-    settings.estimated_time,
+    settings.burgers_section_title,
     settings.schedule_label,
     settings.closed_message,
-    settings.admin_pin,
   ]);
 
-  const handleUnlock = (e: React.FormEvent) => {
+  const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === settings.admin_pin) {
-      setUnlocked(true);
-      setPinError(false);
-      try {
-        window.sessionStorage.setItem(PIN_SESSION_KEY, "1");
-      } catch {
-        // Ignora
+    const candidate = pinInput.trim();
+    if (!candidate) {
+      setPinError(true);
+      return;
+    }
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: candidate }),
+      });
+      if (res.ok) {
+        setAdminPin(candidate);
+        setUnlocked(true);
+        setPinError(false);
+        setPinInput("");
+        try {
+          window.sessionStorage.setItem(PIN_SESSION_KEY, candidate);
+        } catch {
+          // Ignora
+        }
+      } else {
+        setPinError(true);
       }
-    } else {
+    } catch {
       setPinError(true);
     }
   };
@@ -160,11 +231,18 @@ export function AdminClient({ initialState }: AdminClientProps) {
       ...prev,
       settings: { ...prev.settings, is_open: nextOpen },
     }));
-    await fetch("/api/settings", {
+    const res = await fetch("/api/settings", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
       body: JSON.stringify({ is_open: nextOpen }),
     });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
     void refresh();
   };
 
@@ -173,9 +251,16 @@ export function AdminClient({ initialState }: AdminClientProps) {
     try {
       const res = await fetch(`/api/orders/${code}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
         body: JSON.stringify({ status }),
       });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (res.ok) {
         await refresh();
       }
@@ -189,9 +274,16 @@ export function AdminClient({ initialState }: AdminClientProps) {
     try {
       const res = await fetch(`/api/orders/${code}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
         body: JSON.stringify({ wsp_confirmed: nextConfirmed }),
       });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
       if (res.ok) {
         await refresh();
       }
@@ -202,24 +294,108 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSettingsError(null);
+    setSettingsSaved(false);
+    const trimmedNewPin = pinConfigInput.trim();
     const res = await fetch("/api/settings", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
       body: JSON.stringify({
         delivery_fee: Number(deliveryFeeInput) || 0,
         whatsapp_number: whatsappInput,
         transfer_alias: aliasInput,
         pickup_address: pickupInput,
-        estimated_time: etaInput,
+        burgers_section_title: burgersTitleInput,
         schedule_label: scheduleInput,
         closed_message: closedMessageInput,
-        admin_pin: pinConfigInput,
+        admin_pin: trimmedNewPin || undefined,
       }),
     });
-    if (res.ok) {
-      setSettingsSaved(true);
-      void refresh();
-      window.setTimeout(() => setSettingsSaved(false), 2500);
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setSettingsError(data.error || "No se pudo guardar la configuración.");
+      return;
+    }
+    if (trimmedNewPin.length >= 4) {
+      setAdminPin(trimmedNewPin);
+      setPinConfigInput("");
+      try {
+        window.sessionStorage.setItem(PIN_SESSION_KEY, trimmedNewPin);
+      } catch {
+        // Ignora
+      }
+    }
+    setSettingsSaved(true);
+    void refresh();
+    window.setTimeout(() => setSettingsSaved(false), 2500);
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+    setCatBusy(true);
+    setCatError(null);
+    try {
+      const res = await fetch("/api/categories", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
+        body: JSON.stringify({
+          name: newCatName.trim(),
+          pricing_mode: newCatMode,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo crear la categoría.");
+      }
+      setNewCatName("");
+      setNewCatMode("single");
+      await refresh();
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : "Error creando categoría.");
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleDeleteCategory = async (catId: string) => {
+    setCatBusy(true);
+    setCatError(null);
+    try {
+      const res = await fetch(`/api/categories/${catId}`, {
+        method: "DELETE",
+        headers: {
+          "x-admin-pin": adminPin,
+        },
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudo eliminar la categoría.");
+      }
+      setConfirmDeleteCatId(null);
+      await refresh();
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : "Error eliminando categoría.");
+    } finally {
+      setCatBusy(false);
     }
   };
 
@@ -234,14 +410,28 @@ export function AdminClient({ initialState }: AdminClientProps) {
     );
   }, [orders, searchQuery]);
 
+  const activeOrdersCount = useMemo(
+    () => orders.filter((o) => o.status !== "cancelled" && !o.closure_id).length,
+    [orders]
+  );
+
   const pendingOrders = filteredOrders.filter((o) => o.status === "pending_wsp");
   const preparingOrders = filteredOrders.filter((o) => o.status === "preparing");
   const deliveringOrders = filteredOrders.filter((o) => o.status === "delivering");
-  const completedOrders = filteredOrders.filter((o) => o.status === "completed");
+  // Reducción de carga cognitiva: las comandas ya cerradas en caja desaparecen del Kanban
+  const completedOrders = filteredOrders.filter((o) => o.status === "completed" && !o.closure_id);
   const unclosedDeliveredOrders = orders.filter(
     (o) => o.status === "completed" && !o.closure_id
   );
   const unclosedTotal = unclosedDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+
+  if (checkingSession) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#071426] px-4 text-[#F8FAFC]">
+        <p className="text-sm font-semibold text-celeste-soft">Verificando sesión...</p>
+      </main>
+    );
+  }
 
   if (!unlocked) {
     return (
@@ -318,7 +508,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 </span>
               </div>
               <p className="text-xs text-celeste-soft tabular-nums">
-                Envío Santo Tomé: {formatARS(settings.delivery_fee)} · {settings.estimated_time}
+                Envío Santo Tomé: {formatARS(settings.delivery_fee)} · {settings.pickup_address}
               </p>
             </div>
           </div>
@@ -389,7 +579,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
               }`}
             >
               <ChefHat className="h-3.5 w-3.5" />
-              Pedidos ({orders.filter((o) => o.status !== "cancelled").length})
+              Pedidos ({activeOrdersCount})
             </button>
             <button
               type="button"
@@ -430,15 +620,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
           </nav>
 
           {activeTab === "orders" && (
-            <div className="relative hidden w-64 sm:block">
-              <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-celeste-soft" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Buscar #CB o cliente..."
-                className="w-full rounded-lg border border-navy-border bg-[#071426] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
-              />
+            <div className="flex items-center gap-2 py-1.5">
+              <div className="relative hidden w-56 sm:block">
+                <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-celeste-soft" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar #CB o cliente..."
+                  className="w-full rounded-lg border border-navy-border bg-[#071426] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setPosOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-1.5 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Pedido mostrador
+              </button>
             </div>
           )}
         </div>
@@ -510,7 +710,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
             {/* Tablero 4 columnas */}
             <div className="grid gap-3.5 lg:grid-cols-4">
-              {/* Columna 1: Pendiente WSP */}
+              {/* Columna 1: Pendiente WSP/MOSTRADOR */}
               <section
                 className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
                   mobileColumn !== "pending_wsp" ? "hidden lg:block" : ""
@@ -519,7 +719,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
                   <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
                     <span className="h-2 w-2 rounded-full bg-amber-400" />
-                    Pendiente WSP
+                    Pendiente WSP/MOSTRADOR
                   </h2>
                   <span className="text-xs font-bold text-celeste-soft tabular-nums">
                     {pendingOrders.length}
@@ -528,7 +728,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
                   {pendingOrders.length === 0 ? (
-                    <EmptyColumn text="Sin pedidos esperando WhatsApp." />
+                    <EmptyColumn text="Sin pedidos pendientes." />
                   ) : (
                     pendingOrders.map((order) => (
                       <OrderCard
@@ -574,7 +774,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         order={order}
                         busy={busyOrderCode === order.code}
                         onRevert={() => handleOrderStatus(order.code, "pending_wsp")}
-                        revertLabel="Volver a Pendiente WSP"
+                        revertLabel="Volver a Pendiente WSP/MOSTRADOR"
                         onAdvance={() => handleOrderStatus(order.code, "delivering")}
                         advanceLabel="Pasar a En reparto"
                         onPrint={() => setTicketOrder(order)}
@@ -651,7 +851,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
                   {completedOrders.length === 0 ? (
-                    <EmptyColumn text="Sin pedidos entregados en este turno." />
+                    <EmptyColumn text="Sin pedidos entregados pendientes de cierre." />
                   ) : (
                     completedOrders.map((order) => (
                       <OrderCard
@@ -671,7 +871,13 @@ export function AdminClient({ initialState }: AdminClientProps) {
         )}
 
         {activeTab === "menu" && (
-          <MenuEditor products={products} onSaved={() => void refresh()} />
+          <MenuEditor
+            products={products}
+            categories={categories}
+            adminPin={adminPin}
+            onSaved={() => void refresh()}
+            onUnauthorized={handleUnauthorized}
+          />
         )}
 
         {activeTab === "earnings" && (
@@ -683,155 +889,339 @@ export function AdminClient({ initialState }: AdminClientProps) {
         )}
 
         {activeTab === "settings" && (
-          <section className="mx-auto max-w-2xl rounded-2xl border border-navy-border bg-[#0E213B] p-5">
-            <div className="flex items-center gap-2 border-b border-navy-border pb-3">
-              <SlidersHorizontal className="h-5 w-5 text-celeste" />
-              <h2 className="text-lg font-extrabold text-[#F8FAFC]">
-                Configuración del local
-              </h2>
-            </div>
+          <div className="mx-auto max-w-2xl space-y-5">
+            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+              <div className="flex items-center gap-2 border-b border-navy-border pb-3">
+                <SlidersHorizontal className="h-5 w-5 text-celeste" />
+                <h2 className="text-lg font-extrabold text-[#F8FAFC]">
+                  Configuración del local
+                </h2>
+              </div>
 
-            <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="cfg-delivery" className="mb-1 block text-xs font-bold text-celeste-soft">
-                    Tarifa fija Delivery Santo Tomé (ARS)
-                  </label>
-                  <input
-                    id="cfg-delivery"
-                    type="number"
-                    min={0}
-                    step={100}
-                    value={deliveryFeeInput}
-                    onChange={(e) => setDeliveryFeeInput(e.target.value)}
-                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
-                  />
+              <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="cfg-delivery"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Tarifa fija Delivery Santo Tomé (ARS)
+                    </label>
+                    <input
+                      id="cfg-delivery"
+                      type="number"
+                      min={0}
+                      step={100}
+                      value={deliveryFeeInput}
+                      onChange={(e) => setDeliveryFeeInput(e.target.value)}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-burgers-title"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Título de sección Hamburguesas en tienda
+                    </label>
+                    <input
+                      id="cfg-burgers-title"
+                      type="text"
+                      maxLength={60}
+                      value={burgersTitleInput}
+                      onChange={(e) => setBurgersTitleInput(e.target.value)}
+                      placeholder="Ej: Hamburguesas"
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-wsp"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Número WhatsApp receptor (sin +)
+                    </label>
+                    <input
+                      id="cfg-wsp"
+                      type="text"
+                      value={whatsappInput}
+                      onChange={(e) => setWhatsappInput(e.target.value)}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="cfg-alias"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Alias de Transferencia
+                    </label>
+                    <input
+                      id="cfg-alias"
+                      type="text"
+                      value={aliasInput}
+                      onChange={(e) => setAliasInput(e.target.value)}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-eta" className="mb-1 block text-xs font-bold text-celeste-soft">
-                    Demora estimada mostrada al cliente
+                  <label
+                    htmlFor="cfg-pickup"
+                    className="mb-1 block text-xs font-bold text-celeste-soft"
+                  >
+                    Dirección del local (cabecera de tienda y retiro)
                   </label>
                   <input
-                    id="cfg-eta"
+                    id="cfg-pickup"
                     type="text"
-                    value={etaInput}
-                    onChange={(e) => setEtaInput(e.target.value)}
+                    value={pickupInput}
+                    onChange={(e) => setPickupInput(e.target.value)}
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-wsp" className="mb-1 block text-xs font-bold text-celeste-soft">
-                    Número WhatsApp receptor (sin +)
+                  <label
+                    htmlFor="cfg-schedule"
+                    className="mb-1 block text-xs font-bold text-celeste-soft"
+                  >
+                    Horarios de atención (mostrados al pie de la tienda)
                   </label>
                   <input
-                    id="cfg-wsp"
+                    id="cfg-schedule"
                     type="text"
-                    value={whatsappInput}
-                    onChange={(e) => setWhatsappInput(e.target.value)}
-                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    value={scheduleInput}
+                    onChange={(e) => setScheduleInput(e.target.value)}
+                    placeholder="Ej: Miércoles a Domingos · 20:30 a 23:30 hs"
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="cfg-alias" className="mb-1 block text-xs font-bold text-celeste-soft">
-                    Alias de Transferencia
+                  <label
+                    htmlFor="cfg-closed-msg"
+                    className="mb-1 block text-xs font-bold text-celeste-soft"
+                  >
+                    Mensaje mostrado en la tienda cuando el local está cerrado
+                  </label>
+                  <textarea
+                    id="cfg-closed-msg"
+                    rows={2}
+                    value={closedMessageInput}
+                    onChange={(e) => setClosedMessageInput(e.target.value)}
+                    placeholder="Ej: Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!"
+                    className="w-full resize-none rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                  />
+                </div>
+
+                <div className="max-w-sm">
+                  <label
+                    htmlFor="cfg-pin"
+                    className="mb-1 block text-xs font-bold text-celeste-soft"
+                  >
+                    Cambiar PIN de acceso /admin (mín. 4 dígitos)
                   </label>
                   <input
-                    id="cfg-alias"
-                    type="text"
-                    value={aliasInput}
-                    onChange={(e) => setAliasInput(e.target.value)}
-                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    id="cfg-pin"
+                    type="password"
+                    autoComplete="new-password"
+                    value={pinConfigInput}
+                    onChange={(e) => setPinConfigInput(e.target.value)}
+                    placeholder="Dejar vacío para mantener el actual"
+                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                   />
+                </div>
+
+                {settingsError && (
+                  <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 text-xs font-semibold text-red-100">
+                    {settingsError}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-3 pt-2">
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-gold px-5 py-2.5 text-sm font-extrabold text-navy-deep hover:bg-gold-hover"
+                  >
+                    Guardar cambios
+                  </button>
+                  {settingsSaved && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
+                      <Check className="h-4 w-4" />
+                      Guardado en vivo
+                    </span>
+                  )}
+                </div>
+              </form>
+            </section>
+
+            {/* Gestor de Categorías */}
+            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+              <div className="flex items-center gap-2 border-b border-navy-border pb-3">
+                <FolderPlus className="h-5 w-5 text-celeste" />
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#F8FAFC]">
+                    Categorías de la carta
+                  </h2>
+                  <p className="text-xs text-celeste-soft">
+                    Hamburguesas es fija. Podés agregar o eliminar otras categorías (ej: Sánguches de Milanesa, Bebidas).
+                  </p>
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="cfg-pickup" className="mb-1 block text-xs font-bold text-celeste-soft">
-                  Dirección para Retiro en local
-                </label>
-                <input
-                  id="cfg-pickup"
-                  type="text"
-                  value={pickupInput}
-                  onChange={(e) => setPickupInput(e.target.value)}
-                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                />
+              <div className="mt-4 space-y-2">
+                {categories.map((cat) => {
+                  const dishCount = products.filter((p) => p.category === cat.id).length;
+                  const confirming = confirmDeleteCatId === cat.id;
+
+                  return (
+                    <div
+                      key={cat.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-[#F8FAFC]">{cat.name}</span>
+                          {cat.is_system ? (
+                            <span className="rounded-md border border-celeste/40 bg-celeste/15 px-2 py-0.5 text-[10px] font-bold uppercase text-celeste">
+                              Fija
+                            </span>
+                          ) : null}
+                          <span className="rounded-md border border-navy-border bg-[#0E213B] px-2 py-0.5 text-[11px] font-semibold text-celeste-soft">
+                            {cat.pricing_mode === "single" ? "Precio único" : "Simple a Cuádruple"}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
+                          {dishCount} {dishCount === 1 ? "plato cargado" : "platos cargados"}
+                        </p>
+                      </div>
+
+                      {!cat.is_system && (
+                        <div className="flex items-center gap-1.5">
+                          {confirming ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={catBusy}
+                                onClick={() => void handleDeleteCategory(cat.id)}
+                                className="rounded-lg border border-red-400/60 bg-red-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-red-100 hover:bg-red-500/30 disabled:opacity-50"
+                              >
+                                Borrar ({dishCount} {dishCount === 1 ? "plato" : "platos"})
+                              </button>
+                              <button
+                                type="button"
+                                disabled={catBusy}
+                                onClick={() => setConfirmDeleteCatId(null)}
+                                className="rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-[11px] font-bold text-celeste-soft hover:text-[#F8FAFC]"
+                              >
+                                Cancelar
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCatId(cat.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-xs font-bold text-celeste-soft transition hover:border-red-400/60 hover:text-red-200"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Eliminar
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              <div>
-                <label htmlFor="cfg-schedule" className="mb-1 block text-xs font-bold text-celeste-soft">
-                  Horarios de atención (mostrados al pie de la tienda)
-                </label>
-                <input
-                  id="cfg-schedule"
-                  type="text"
-                  value={scheduleInput}
-                  onChange={(e) => setScheduleInput(e.target.value)}
-                  placeholder="Ej: Miércoles a Domingos · 20:30 a 23:30 hs"
-                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                />
-              </div>
+              <form onSubmit={handleCreateCategory} className="mt-4 space-y-3 border-t border-navy-border pt-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="new-cat-name"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Nombre nueva categoría
+                    </label>
+                    <input
+                      id="new-cat-name"
+                      type="text"
+                      maxLength={40}
+                      value={newCatName}
+                      onChange={(e) => setNewCatName(e.target.value)}
+                      placeholder="Ej: Bebidas o Sánguches de Milanesa"
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
+                    />
+                  </div>
 
-              <div>
-                <label htmlFor="cfg-closed-msg" className="mb-1 block text-xs font-bold text-celeste-soft">
-                  Mensaje mostrado en la tienda cuando el local está cerrado
-                </label>
-                <textarea
-                  id="cfg-closed-msg"
-                  rows={2}
-                  value={closedMessageInput}
-                  onChange={(e) => setClosedMessageInput(e.target.value)}
-                  placeholder="Ej: Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!"
-                  className="w-full resize-none rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                />
-              </div>
+                  <div>
+                    <label
+                      htmlFor="new-cat-mode"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Formato de precios
+                    </label>
+                    <select
+                      id="new-cat-mode"
+                      value={newCatMode}
+                      onChange={(e) => setNewCatMode(e.target.value as CategoryPricingMode)}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    >
+                      <option value="single">Precio único (Bebidas, Sánguches, Papas)</option>
+                      <option value="burgers">Por medallones: Simple a Cuádruple</option>
+                    </select>
+                  </div>
+                </div>
 
-              <div className="max-w-xs">
-                <label htmlFor="cfg-pin" className="mb-1 block text-xs font-bold text-celeste-soft">
-                  PIN de acceso /admin (mín. 4 dígitos)
-                </label>
-                <input
-                  id="cfg-pin"
-                  type="text"
-                  minLength={4}
-                  value={pinConfigInput}
-                  onChange={(e) => setPinConfigInput(e.target.value)}
-                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                />
-              </div>
+                {catError && (
+                  <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 text-xs font-semibold text-red-100">
+                    {catError}
+                  </p>
+                )}
 
-              <div className="flex items-center gap-3 pt-2">
                 <button
                   type="submit"
-                  className="rounded-xl bg-gold px-5 py-2.5 text-sm font-extrabold text-navy-deep hover:bg-gold-hover"
+                  disabled={catBusy || !newCatName.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-navy-elevated px-4 py-2.5 text-xs font-extrabold text-[#F8FAFC] ring-1 ring-celeste/40 transition hover:bg-gold hover:text-navy-deep hover:ring-gold disabled:opacity-50"
                 >
-                  Guardar cambios
+                  <Plus className="h-4 w-4" />
+                  {catBusy ? "Guardando..." : "Crear categoría"}
                 </button>
-                {settingsSaved && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
-                    <Check className="h-4 w-4" />
-                    Guardado en vivo
-                  </span>
-                )}
-              </div>
-            </form>
-          </section>
+              </form>
+            </section>
+          </div>
         )}
       </main>
 
       <ThermalTicketDialog order={ticketOrder} onClose={() => setTicketOrder(null)} />
+
+      <PosOrderDialog
+        open={posOpen}
+        onClose={() => setPosOpen(false)}
+        products={products}
+        categories={categories}
+        settings={settings}
+        adminPin={adminPin}
+        onOrderCreated={() => void refresh()}
+        onUnauthorized={handleUnauthorized}
+      />
+
       <CloseCashDialog
         open={closeCashOpen}
         orders={unclosedDeliveredOrders}
+        adminPin={adminPin}
         onClose={() => setCloseCashOpen(false)}
         onClosed={() => {
           setCloseCashOpen(false);
           setActiveTab("earnings");
           void refresh();
         }}
+        onUnauthorized={handleUnauthorized}
       />
     </div>
   );
@@ -866,6 +1256,12 @@ function OrderCard({
   onCancel?: () => void;
   onPrint: () => void;
 }) {
+  const hasPhone = Boolean(order.customer_phone.trim());
+  const cashChange =
+    order.payment_method === "cash" && order.cash_tendered && order.cash_tendered > order.total
+      ? order.cash_tendered - order.total
+      : 0;
+
   return (
     <article className="rounded-lg border border-navy-border bg-[#0E213B] p-3">
       <div className="flex items-start justify-between gap-2">
@@ -885,27 +1281,29 @@ function OrderCard({
                 </>
               )}
             </span>
-            {order.closure_id && (
-              <span className="rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[10px] font-semibold text-celeste-soft">
-                Cerrado
+            {!hasPhone && (
+              <span className="rounded border border-celeste/35 bg-celeste/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-celeste">
+                Mostrador
               </span>
             )}
           </div>
           <p className="mt-1 text-sm font-bold text-[#F8FAFC]">{order.customer_name}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
-            <a
-              href={buildCustomerWhatsappUrl(order)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={`Abrir WhatsApp con ${order.customer_name}`}
-              aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
-              className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
-            >
-              <MessageCircle className="h-3 w-3" />
-              WSP
-            </a>
-          </div>
+          {hasPhone && (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
+              <a
+                href={buildCustomerWhatsappUrl(order)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Abrir WhatsApp con ${order.customer_name}`}
+                aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
+                className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <MessageCircle className="h-3 w-3" />
+                WSP
+              </a>
+            </div>
+          )}
         </div>
 
         <div className="text-right tabular-nums">
@@ -951,15 +1349,15 @@ function OrderCard({
         ))}
       </ul>
 
-      <div className="mt-3 flex items-center justify-between border-t border-navy-border/70 pt-2.5 text-xs tabular-nums">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-navy-border/70 pt-2.5 text-xs tabular-nums">
         <span className="font-semibold text-celeste-soft">
           {order.payment_method === "transfer"
             ? "Transferencia"
-            : order.cash_tendered && order.cash_tendered > order.total
-              ? `Efectivo (con ${formatARS(order.cash_tendered)})`
+            : cashChange > 0 && order.cash_tendered
+              ? `Efectivo (paga ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)})`
               : "Efectivo"}
         </span>
-        <span className="text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
+        <span className="shrink-0 text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -1040,14 +1438,33 @@ function OrderCard({
 
 function MenuEditor({
   products,
+  categories,
+  adminPin,
   onSaved,
+  onUnauthorized,
 }: {
   products: Product[];
+  categories: CategoryConfig[];
+  adminPin: string;
   onSaved: () => void;
+  onUnauthorized: () => void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, ProductVariant[]>>({});
   const [savedId, setSavedId] = useState<string | null>(null);
   const [newDishOpen, setNewDishOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const categoriesMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
+
+  const visibleProducts = useMemo(() => {
+    if (categoryFilter === "all") return products;
+    return products.filter((p) => p.category === categoryFilter);
+  }, [products, categoryFilter]);
 
   const getVariants = (product: Product) => drafts[product.id] ?? product.variants;
 
@@ -1060,11 +1477,18 @@ function MenuEditor({
   };
 
   const handleToggleAvailable = async (product: Product) => {
-    await fetch(`/api/products/${product.id}`, {
+    const res = await fetch(`/api/products/${product.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
       body: JSON.stringify({ is_available: !product.is_available }),
     });
+    if (res.status === 401) {
+      onUnauthorized();
+      return;
+    }
     onSaved();
   };
 
@@ -1072,13 +1496,42 @@ function MenuEditor({
     const variants = getVariants(product);
     const res = await fetch(`/api/products/${product.id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
       body: JSON.stringify({ variants }),
     });
+    if (res.status === 401) {
+      onUnauthorized();
+      return;
+    }
     if (res.ok) {
       setSavedId(product.id);
       onSaved();
       window.setTimeout(() => setSavedId(null), 2000);
+    }
+  };
+
+  const handleDeleteDish = async (productId: string) => {
+    setDeletingId(productId);
+    try {
+      const res = await fetch(`/api/products/${productId}`, {
+        method: "DELETE",
+        headers: {
+          "x-admin-pin": adminPin,
+        },
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (res.ok) {
+        setConfirmDeleteId(null);
+        onSaved();
+      }
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -1104,9 +1557,44 @@ function MenuEditor({
         </button>
       </div>
 
+      {/* Filtro rápido por categoría */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setCategoryFilter("all")}
+          className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            categoryFilter === "all"
+              ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+              : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/50"
+          }`}
+        >
+          Todas ({products.length})
+        </button>
+        {categories.map((cat) => {
+          const count = products.filter((p) => p.category === cat.id).length;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategoryFilter(cat.id)}
+              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+                categoryFilter === cat.id
+                  ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                  : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/50"
+              }`}
+            >
+              {cat.name} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       <div className="grid gap-3 md:grid-cols-2">
-        {products.map((product) => {
+        {visibleProducts.map((product) => {
           const variants = getVariants(product);
+          const categoryLabel = categoriesMap.get(product.category) ?? product.category;
+          const confirmingDelete = confirmDeleteId === product.id;
+
           return (
             <div
               key={product.id}
@@ -1122,7 +1610,8 @@ function MenuEditor({
                   <div>
                     <h3 className="text-sm font-extrabold text-[#F8FAFC]">{product.name}</h3>
                     <p className="text-xs text-celeste-soft">
-                      {product.bread ?? "Bandeja de papas"}
+                      {categoryLabel}
+                      {product.bread ? ` · ${product.bread}` : ""}
                     </p>
                   </div>
                 </div>
@@ -1159,20 +1648,54 @@ function MenuEditor({
                 ))}
               </div>
 
-              <div className="mt-3 flex items-center justify-end gap-3">
-                {savedId === product.id && (
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
-                    <Check className="h-3.5 w-3.5" />
-                    Precio actualizado
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleSavePrices(product)}
-                  className="rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-bold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold"
-                >
-                  Guardar precios
-                </button>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  {confirmingDelete ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={deletingId === product.id}
+                        onClick={() => void handleDeleteDish(product.id)}
+                        className="rounded-lg border border-red-400/60 bg-red-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-red-100 hover:bg-red-500/30 disabled:opacity-50"
+                      >
+                        {deletingId === product.id ? "Borrando..." : "Confirmar borrado"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === product.id}
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-[11px] font-bold text-celeste-soft hover:text-[#F8FAFC]"
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(product.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-xs font-bold text-celeste-soft transition hover:border-red-400/60 hover:text-red-200"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Borrar plato
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-3">
+                  {savedId === product.id && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
+                      <Check className="h-3.5 w-3.5" />
+                      Precio actualizado
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePrices(product)}
+                    className="rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-bold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold"
+                  >
+                    Guardar precios
+                  </button>
+                </div>
               </div>
             </div>
           );
@@ -1181,8 +1704,11 @@ function MenuEditor({
 
       <NewDishDialog
         open={newDishOpen}
+        categories={categories}
+        adminPin={adminPin}
         onClose={() => setNewDishOpen(false)}
         onCreated={onSaved}
+        onUnauthorized={onUnauthorized}
       />
     </section>
   );
@@ -1191,13 +1717,17 @@ function MenuEditor({
 function CloseCashDialog({
   open,
   orders,
+  adminPin,
   onClose,
   onClosed,
+  onUnauthorized,
 }: {
   open: boolean;
   orders: Order[];
+  adminPin: string;
   onClose: () => void;
   onClosed: () => void;
+  onUnauthorized: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -1249,7 +1779,16 @@ function CloseCashDialog({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/cash-closures", { method: "POST" });
+      const res = await fetch("/api/cash-closures", {
+        method: "POST",
+        headers: {
+          "x-admin-pin": adminPin,
+        },
+      });
+      if (res.status === 401) {
+        onUnauthorized();
+        return;
+      }
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         throw new Error(data.error || "No se pudo cerrar la caja.");
@@ -1289,7 +1828,7 @@ function CloseCashDialog({
           <p className="text-xs text-celeste-soft">
             Se archivarán en <strong className="text-[#F8FAFC]">Ganancias</strong> todos los
             pedidos entregados acumulados hasta este momento ({orders.length}{" "}
-            {orders.length === 1 ? "pedido" : "pedidos"}).
+            {orders.length === 1 ? "pedido" : "pedidos"}) y se limpiará la columna Entregado.
           </p>
 
           <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">

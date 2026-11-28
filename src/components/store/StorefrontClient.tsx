@@ -9,7 +9,13 @@ import { ProductDialog } from "@/components/store/ProductDialog";
 import { useAppState } from "@/hooks/useAppState";
 import { formatARS } from "@/lib/format";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
-import type { AppStateSnapshot, Order, Product, ProductVariant } from "@/types/domain";
+import type {
+  AppStateSnapshot,
+  CategoryConfig,
+  Order,
+  Product,
+  ProductVariant,
+} from "@/types/domain";
 
 interface StorefrontClientProps {
   initialState: AppStateSnapshot;
@@ -24,18 +30,28 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  const refuerzos = useMemo(
-    () => products.filter((p) => p.category === "refuerzos"),
-    [products]
+  const productsByCategory = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    for (const p of products) {
+      const list = map.get(p.category) ?? [];
+      list.push(p);
+      map.set(p.category, list);
+    }
+    return map;
+  }, [products]);
+
+  const refuerzos = useMemo(() => productsByCategory.get("refuerzos") ?? [], [productsByCategory]);
+
+  const filterCategories = useMemo(
+    () =>
+      (settings.categories ?? []).filter(
+        (cat) => cat.id !== "refuerzos" && (productsByCategory.get(cat.id)?.length ?? 0) > 0
+      ),
+    [settings.categories, productsByCategory]
   );
-  const titulares = useMemo(
-    () => products.filter((p) => p.category === "titulares"),
-    [products]
-  );
-  const papas = useMemo(
-    () => products.filter((p) => p.category === "papas"),
-    [products]
-  );
+
+  const getCategoryTitle = (cat: CategoryConfig) =>
+    cat.id === "titulares" ? settings.burgers_section_title || cat.name : cat.name;
 
   const cartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
   const cartSubtotal = cart.reduce((acc, item) => acc + item.variant.price * item.quantity, 0);
@@ -98,17 +114,17 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 Campeones Burger
               </p>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-celeste-soft">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-celeste" />
-                  Santo Tomé
+                <span className="inline-flex min-w-0 items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
+                  <span className="truncate">{settings.pickup_address}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-semibold">
+                <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
                   <span
                     className={`h-2 w-2 rounded-full ${
                       settings.is_open ? "bg-emerald-400" : "bg-red-400"
                     }`}
                   />
-                  {settings.is_open ? `Abierto · ${settings.estimated_time}` : "Cerrado ahora"}
+                  {settings.is_open ? "Abierto" : "Cerrado ahora"}
                 </span>
               </div>
             </div>
@@ -129,269 +145,288 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           </div>
         )}
 
-        {/* Primer Viewport: Destacado Refuerzo del Mes sin relleno ni hero genérico */}
+        {/* Primer Viewport: Destacado Refuerzo del Mes */}
         {featuredRefuerzo && (
-          <section id="refuerzos" className="scroll-mt-24">
-            <div className="overflow-hidden rounded-2xl border border-celeste/35 bg-navy-surface shadow-xl">
-              <div className="grid sm:grid-cols-[240px,1fr]">
-                <div className="relative h-52 w-full bg-[#030914] sm:h-full">
-                  <img
-                    src={featuredRefuerzo.image_url}
-                    alt={featuredRefuerzo.name}
-                    className="h-full w-full object-cover object-center"
-                  />
-                  <span className="absolute left-3 top-3 rounded-lg bg-gold px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-navy-deep">
-                    Refuerzo del Mes
-                  </span>
-                </div>
-
-                <div className="flex flex-col justify-between p-4 sm:p-5">
-                  <div>
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h1 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                        {featuredRefuerzo.name}
-                      </h1>
-                      {featuredRefuerzo.bread && (
-                        <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
-                          {featuredRefuerzo.bread}
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
-                      {featuredRefuerzo.description}
-                    </p>
+          <section id="refuerzos" className="scroll-mt-24 space-y-3">
+            {refuerzos.map((refuerzo, index) => (
+              <div
+                key={refuerzo.id}
+                className="overflow-hidden rounded-2xl border border-celeste/35 bg-navy-surface shadow-xl"
+              >
+                <div className="grid sm:grid-cols-[240px,1fr]">
+                  <div className="relative h-52 w-full bg-[#030914] sm:h-full">
+                    <img
+                      src={refuerzo.image_url}
+                      alt={refuerzo.name}
+                      className="h-full w-full object-cover object-center"
+                    />
+                    <span className="absolute left-3 top-3 rounded-lg bg-gold px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-navy-deep">
+                      Refuerzo del Mes
+                    </span>
                   </div>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/80 pt-3">
-                    <div className="flex items-baseline gap-2 tabular-nums">
-                      <span className="text-2xl font-extrabold text-gold">
-                        {formatARS(featuredRefuerzo.variants[0]?.price ?? 0)}
-                      </span>
-                      {featuredRefuerzo.variants[0]?.compareAtPrice && (
-                        <span className="text-sm text-celeste-soft/75 line-through">
-                          {formatARS(featuredRefuerzo.variants[0].compareAtPrice)}
-                        </span>
-                      )}
+                  <div className="flex flex-col justify-between p-4 sm:p-5">
+                    <div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        {index === 0 ? (
+                          <h1 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                            {refuerzo.name}
+                          </h1>
+                        ) : (
+                          <h2 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                            {refuerzo.name}
+                          </h2>
+                        )}
+                        {refuerzo.bread && (
+                          <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
+                            {refuerzo.bread}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
+                        {refuerzo.description}
+                      </p>
                     </div>
 
-                    <button
-                      type="button"
-                      disabled={!featuredRefuerzo.is_available || !settings.is_open}
-                      onClick={() => setSelectedProduct(featuredRefuerzo)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
-                    >
-                      {!settings.is_open ? (
-                        "Local cerrado"
-                      ) : featuredRefuerzo.is_available ? (
-                        <>
-                          <Plus className="h-4 w-4" />
-                          Pedir Refuerzo
-                        </>
-                      ) : (
-                        "Agotado hoy"
-                      )}
-                    </button>
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/80 pt-3">
+                      <div className="flex items-baseline gap-2 tabular-nums">
+                        <span className="text-2xl font-extrabold text-gold">
+                          {formatARS(refuerzo.variants[0]?.price ?? 0)}
+                        </span>
+                        {refuerzo.variants[0]?.compareAtPrice && (
+                          <span className="text-sm text-celeste-soft/75 line-through">
+                            {formatARS(refuerzo.variants[0].compareAtPrice)}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!refuerzo.is_available || !settings.is_open}
+                        onClick={() => setSelectedProduct(refuerzo)}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
+                      >
+                        {!settings.is_open ? (
+                          "Local cerrado"
+                        ) : refuerzo.is_available ? (
+                          <>
+                            <Plus className="h-4 w-4" />
+                            Pedir Refuerzo
+                          </>
+                        ) : (
+                          "Agotado hoy"
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            ))}
           </section>
         )}
 
-        {/* Navegación rápida por categoría */}
-        <nav
-          aria-label="Categorías del menú"
-          className="mt-4 border-y border-navy-border bg-navy-deep py-2.5"
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href="#refuerzos"
-              className="shrink-0 rounded-full border border-navy-border bg-navy-surface px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
-            >
-              Refuerzos ({refuerzos.length})
-            </a>
-            <a
-              href="#titulares"
-              className="shrink-0 rounded-full border border-celeste/45 bg-celeste/15 px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:bg-celeste/25"
-            >
-              Titulares ({titulares.length})
-            </a>
-            <a
-              href="#papas"
-              className="shrink-0 rounded-full border border-navy-border bg-navy-surface px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
-            >
-              Papas ({papas.length})
-            </a>
-            <span className="ml-auto hidden shrink-0 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
-              Delivery Santo Tomé {formatARS(settings.delivery_fee)} · Retiro gratis
-            </span>
-          </div>
-        </nav>
+        {/* Navegación rápida por categoría (sin Refuerzos) */}
+        {filterCategories.length > 0 && (
+          <nav
+            aria-label="Categorías del menú"
+            className="mt-4 border-y border-navy-border bg-navy-deep py-2.5"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {filterCategories.map((cat) => {
+                const count = productsByCategory.get(cat.id)?.length ?? 0;
+                const isMainBurgers = cat.id === "titulares";
+                return (
+                  <a
+                    key={cat.id}
+                    href={`#${cat.id}`}
+                    className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition ${
+                      isMainBurgers
+                        ? "border-celeste/45 bg-celeste/15 hover:bg-celeste/25"
+                        : "border-navy-border bg-navy-surface hover:border-celeste"
+                    }`}
+                  >
+                    {getCategoryTitle(cat)} ({count})
+                  </a>
+                );
+              })}
+              <span className="ml-auto hidden shrink-0 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
+                Delivery Santo Tomé {formatARS(settings.delivery_fee)} · Retiro gratis
+              </span>
+            </div>
+          </nav>
+        )}
 
-        {/* Las 10 Titulares */}
-        <section id="titulares" className="mt-7 scroll-mt-32">
-          <div className="mb-4 flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
-              Las 10 Titulares
-            </h2>
-            <span className="text-xs font-semibold text-celeste">Simple · Doble · Triple · Cuádruple</span>
-          </div>
+        {/* Secciones dinámicas del menú */}
+        {filterCategories.map((cat) => {
+          const items = productsByCategory.get(cat.id) ?? [];
+          const isBurgersMode = cat.pricing_mode === "burgers";
 
-          <div className="grid gap-3 md:grid-cols-2">
-            {titulares.map((burger) => {
-              const lowestPrice = Math.min(...burger.variants.map((v) => v.price));
-              const lowestCompare = burger.variants[0]?.compareAtPrice;
-              return (
-                <article
-                  key={burger.id}
-                  className={`flex gap-3.5 rounded-2xl border p-3 transition ${
-                    burger.is_available
-                      ? "border-navy-border bg-navy-surface hover:border-celeste/45"
-                      : "border-navy-border/50 bg-navy-surface/50 opacity-60"
-                  }`}
-                >
-                  <div className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-[#030914] sm:h-32 sm:w-32">
-                    <img
-                      src={burger.image_url}
-                      alt={burger.name}
-                      loading="lazy"
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </div>
+          return (
+            <section key={cat.id} id={cat.id} className="mt-7 scroll-mt-32">
+              <div className="mb-4 flex items-baseline justify-between gap-2">
+                <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
+                  {getCategoryTitle(cat)}
+                </h2>
+                {isBurgersMode && (
+                  <span className="text-xs font-semibold text-celeste">
+                    Simple · Doble · Triple · Cuádruple
+                  </span>
+                )}
+              </div>
 
-                  <div className="flex min-w-0 flex-1 flex-col justify-between">
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
-                          {burger.name}
-                        </h3>
-                      </div>
-                      {burger.bread && (
-                        <p className="mt-1 text-[11px] font-semibold text-celeste">{burger.bread}</p>
-                      )}
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-celeste-soft">
-                        {burger.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between gap-2">
-                      <div className="tabular-nums">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-celeste-soft">
-                          Desde
-                        </span>
-                        <div className="flex items-baseline gap-1.5">
-                          <span className="text-base font-extrabold text-gold">
-                            {formatARS(lowestPrice)}
-                          </span>
-                          {lowestCompare && lowestCompare > lowestPrice && (
-                            <span className="text-xs text-celeste-soft/70 line-through">
-                              {formatARS(lowestCompare)}
-                            </span>
-                          )}
+              {isBurgersMode ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {items.map((burger) => {
+                    const lowestPrice = Math.min(...burger.variants.map((v) => v.price));
+                    const lowestCompare = burger.variants[0]?.compareAtPrice;
+                    return (
+                      <article
+                        key={burger.id}
+                        className={`flex gap-3.5 rounded-2xl border p-3 transition ${
+                          burger.is_available
+                            ? "border-navy-border bg-navy-surface hover:border-celeste/45"
+                            : "border-navy-border/50 bg-navy-surface/50 opacity-60"
+                        }`}
+                      >
+                        <div className="h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-[#030914] sm:h-32 sm:w-32">
+                          <img
+                            src={burger.image_url}
+                            alt={burger.name}
+                            loading="lazy"
+                            className="h-full w-full object-cover object-center"
+                          />
                         </div>
-                      </div>
 
-                      <button
-                        type="button"
-                        disabled={!burger.is_available || !settings.is_open}
-                        onClick={() => setSelectedProduct(burger)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-extrabold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+                        <div className="flex min-w-0 flex-1 flex-col justify-between">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
+                                {burger.name}
+                              </h3>
+                            </div>
+                            {burger.bread && (
+                              <p className="mt-1 text-[11px] font-semibold text-celeste">
+                                {burger.bread}
+                              </p>
+                            )}
+                            <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-celeste-soft">
+                              {burger.description}
+                            </p>
+                          </div>
+
+                          <div className="mt-3 flex items-center justify-between gap-2">
+                            <div className="tabular-nums">
+                              {burger.variants.length > 1 && (
+                                <span className="block text-[10px] font-semibold uppercase tracking-wide text-celeste-soft">
+                                  Desde
+                                </span>
+                              )}
+                              <div className="flex items-baseline gap-1.5">
+                                <span className="text-base font-extrabold text-gold">
+                                  {formatARS(lowestPrice)}
+                                </span>
+                                {lowestCompare && lowestCompare > lowestPrice && (
+                                  <span className="text-xs text-celeste-soft/70 line-through">
+                                    {formatARS(lowestCompare)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              disabled={!burger.is_available || !settings.is_open}
+                              onClick={() => setSelectedProduct(burger)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-extrabold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {!settings.is_open ? (
+                                "Cerrado"
+                              ) : burger.is_available ? (
+                                <>
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Elegir
+                                </>
+                              ) : (
+                                "Agotado"
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {items.map((item) => {
+                    const v = item.variants[0];
+                    return (
+                      <article
+                        key={item.id}
+                        className={`flex gap-3.5 rounded-2xl border p-3 md:flex-col ${
+                          item.is_available
+                            ? "border-navy-border bg-navy-surface hover:border-celeste/45"
+                            : "border-navy-border/50 bg-navy-surface/50 opacity-60"
+                        }`}
                       >
-                        {!settings.is_open ? (
-                          "Cerrado"
-                        ) : burger.is_available ? (
-                          <>
-                            <Plus className="h-3.5 w-3.5" />
-                            Elegir
-                          </>
-                        ) : (
-                          "Agotado"
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                        <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#030914] md:h-44 md:w-full">
+                          <img
+                            src={item.image_url}
+                            alt={item.name}
+                            loading="lazy"
+                            className="h-full w-full object-cover object-center"
+                          />
+                        </div>
 
-        {/* Bandejas de Papas */}
-        <section id="papas" className="mt-9 scroll-mt-32">
-          <div className="mb-4 flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
-              Bandejas de Papas
-            </h2>
-            <span className="text-xs font-semibold text-celeste">Para acompañar</span>
-          </div>
+                        <div className="flex min-w-0 flex-1 flex-col justify-between">
+                          <div>
+                            <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
+                              {item.name}
+                            </h3>
+                            <p className="mt-1.5 text-xs leading-relaxed text-celeste-soft">
+                              {item.description}
+                            </p>
+                          </div>
 
-          <div className="grid gap-3 md:grid-cols-3">
-            {papas.map((item) => {
-              const v = item.variants[0];
-              return (
-                <article
-                  key={item.id}
-                  className={`flex gap-3.5 rounded-2xl border p-3 md:flex-col ${
-                    item.is_available
-                      ? "border-navy-border bg-navy-surface hover:border-celeste/45"
-                      : "border-navy-border/50 bg-navy-surface/50 opacity-60"
-                  }`}
-                >
-                  <div className="h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#030914] md:h-44 md:w-full">
-                    <img
-                      src={item.image_url}
-                      alt={item.name}
-                      loading="lazy"
-                      className="h-full w-full object-cover object-center"
-                    />
-                  </div>
+                          <div className="mt-3 flex items-center justify-between gap-2">
+                            <div className="flex items-baseline gap-1.5 tabular-nums">
+                              <span className="text-base font-extrabold text-gold">
+                                {formatARS(v?.price ?? 0)}
+                              </span>
+                              {v?.compareAtPrice && v.compareAtPrice > v.price && (
+                                <span className="text-xs text-celeste-soft/70 line-through">
+                                  {formatARS(v.compareAtPrice)}
+                                </span>
+                              )}
+                            </div>
 
-                  <div className="flex min-w-0 flex-1 flex-col justify-between">
-                    <div>
-                      <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
-                        {item.name}
-                      </h3>
-                      <p className="mt-1.5 text-xs leading-relaxed text-celeste-soft">
-                        {item.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between gap-2">
-                      <div className="flex items-baseline gap-1.5 tabular-nums">
-                        <span className="text-base font-extrabold text-gold">
-                          {formatARS(v?.price ?? 0)}
-                        </span>
-                        {v?.compareAtPrice && v.compareAtPrice > v.price && (
-                          <span className="text-xs text-celeste-soft/70 line-through">
-                            {formatARS(v.compareAtPrice)}
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={!item.is_available || !settings.is_open}
-                        onClick={() => setSelectedProduct(item)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-extrabold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {!settings.is_open ? (
-                          "Cerrado"
-                        ) : item.is_available ? (
-                          <>
-                            <Plus className="h-3.5 w-3.5" />
-                            Agregar
-                          </>
-                        ) : (
-                          "Agotado"
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
+                            <button
+                              type="button"
+                              disabled={!item.is_available || !settings.is_open}
+                              onClick={() => setSelectedProduct(item)}
+                              className="inline-flex items-center gap-1 rounded-xl bg-navy-elevated px-3.5 py-2 text-xs font-extrabold text-[#F8FAFC] ring-1 ring-celeste/35 transition hover:bg-gold hover:text-navy-deep hover:ring-gold disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                              {!settings.is_open ? (
+                                "Cerrado"
+                              ) : item.is_available ? (
+                                <>
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Agregar
+                                </>
+                              ) : (
+                                "Agotado"
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })}
 
         <footer className="mt-12 border-t border-navy-border pt-6 text-center text-xs text-celeste-soft">
           <p className="font-bold text-[#F8FAFC]">Campeones Burger · Santo Tomé, Santa Fe</p>

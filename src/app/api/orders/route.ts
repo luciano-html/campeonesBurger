@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { requireAdminPin } from "@/lib/admin-auth";
 import { createOrder, getAppState } from "@/lib/repository";
 import type { CreateOrderInput } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
   try {
     const state = await getAppState();
     return NextResponse.json({ orders: state.orders });
@@ -19,12 +23,18 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as CreateOrderInput;
-    if (!body.customer_name?.trim() || !body.customer_phone?.trim()) {
+    const isPos = body.source === "pos";
+
+    if (isPos) {
+      const authErr = await requireAdminPin(request);
+      if (authErr) return authErr;
+    } else if (!body.customer_name?.trim() || !body.customer_phone?.trim()) {
       return NextResponse.json(
         { error: "Ingresá tu nombre y teléfono para armar el pedido." },
         { status: 400 }
       );
     }
+
     if (body.fulfillment_type === "delivery" && !body.address?.trim()) {
       return NextResponse.json(
         { error: "Ingresá la dirección de entrega en Santo Tomé." },

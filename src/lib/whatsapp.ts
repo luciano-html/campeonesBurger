@@ -38,7 +38,7 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
     `*CAMPEONES BURGER — PEDIDO #${code}*`,
     "--------------------------------",
     `*Cliente:* ${customerName}`,
-    `*Tel:* ${customerPhone}`,
+    `*Tel:* ${customerPhone.trim() || "Mostrador"}`,
   ];
 
   if (fulfillmentType === "delivery") {
@@ -52,15 +52,12 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
     lines.push(`*Punto de retiro:* ${settings.pickup_address}`);
   }
 
-  lines.push(`*Demora estimada:* ${settings.estimated_time}`);
   lines.push("");
   lines.push("*DETALLE DEL PEDIDO*");
 
   for (const item of items) {
     const label =
-      item.category === "papas"
-        ? item.name
-        : `${item.name} (${item.variantLabel})`;
+      item.patties === 0 ? item.name : `${item.name} (${item.variantLabel})`;
     const lineTotal = item.unitPrice * item.quantity;
     lines.push(`• *${item.quantity}x ${label}* — ${formatARS(lineTotal)}`);
     if (item.comment.trim()) {

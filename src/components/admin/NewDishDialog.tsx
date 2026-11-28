@@ -1,33 +1,44 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
-import type { ProductCategory, ProductVariant } from "@/types/domain";
+import type { CategoryConfig, ProductCategory, ProductVariant } from "@/types/domain";
 
 interface NewDishDialogProps {
   open: boolean;
+  categories: CategoryConfig[];
+  adminPin: string;
   onClose: () => void;
   onCreated: () => void;
+  onUnauthorized?: () => void;
 }
 
-export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) {
+export function NewDishDialog({
+  open,
+  categories,
+  adminPin,
+  onClose,
+  onCreated,
+  onUnauthorized,
+}: NewDishDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const nameId = useId();
   const catId = useId();
   const breadId = useId();
   const descId = useId();
+  const singlePriceId = useId();
   const fileId = useId();
 
   const [name, setName] = useState("");
-  const [category, setCategory] = useState<ProductCategory>("refuerzos");
+  const [category, setCategory] = useState<ProductCategory>(categories[0]?.id ?? "titulares");
   const [bread, setBread] = useState("Pan Brioche");
   const [description, setDescription] = useState("");
   const [simplePrice, setSimplePrice] = useState("12500");
   const [doblePrice, setDoblePrice] = useState("14500");
   const [triplePrice, setTriplePrice] = useState("16000");
   const [cuadruplePrice, setCuadruplePrice] = useState("18000");
-  const [bandejaPrice, setBandejaPrice] = useState("9500");
+  const [singlePrice, setSinglePrice] = useState("9500");
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -37,11 +48,14 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
     if (!dialog) return;
     if (open) {
       setErrorMsg(null);
+      if (!categories.some((c) => c.id === category)) {
+        setCategory(categories[0]?.id ?? "titulares");
+      }
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [open]);
+  }, [open, categories, category]);
 
   // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
   useEffect(() => {
@@ -65,6 +79,12 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
     return () => dialog.removeEventListener("click", handleBackdropClick);
   }, []);
 
+  const selectedCategory = useMemo(
+    () => categories.find((c) => c.id === category) ?? categories[0],
+    [categories, category]
+  );
+  const isSinglePrice = selectedCategory?.pricing_mode === "single";
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -84,14 +104,14 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
 
   const resetForm = () => {
     setName("");
-    setCategory("refuerzos");
+    setCategory(categories[0]?.id ?? "titulares");
     setBread("Pan Brioche");
     setDescription("");
     setSimplePrice("12500");
     setDoblePrice("14500");
     setTriplePrice("16000");
     setCuadruplePrice("18000");
-    setBandejaPrice("9500");
+    setSinglePrice("9500");
     setImageDataUrl(null);
     setErrorMsg(null);
   };
@@ -101,29 +121,42 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
     setSaving(true);
     setErrorMsg(null);
 
-    const variants: ProductVariant[] =
-      category === "papas"
-        ? [{ id: "bandeja", label: "Bandeja", patties: 0, price: Number(bandejaPrice) || 0 }]
-        : [
-            { id: "simple", label: "Simple", patties: 1, price: Number(simplePrice) || 0 },
-            { id: "doble", label: "Doble", patties: 2, price: Number(doblePrice) || 0 },
-            { id: "triple", label: "Triple", patties: 3, price: Number(triplePrice) || 0 },
-            { id: "cuadruple", label: "Cuádruple", patties: 4, price: Number(cuadruplePrice) || 0 },
-          ].filter((v) => v.price > 0);
+    const variants: ProductVariant[] = isSinglePrice
+      ? [
+          {
+            id: category === "papas" ? "bandeja" : "unico",
+            label: category === "papas" ? "Bandeja" : "Precio",
+            patties: 0,
+            price: Number(singlePrice) || 0,
+          },
+        ]
+      : [
+          { id: "simple", label: "Simple", patties: 1, price: Number(simplePrice) || 0 },
+          { id: "doble", label: "Doble", patties: 2, price: Number(doblePrice) || 0 },
+          { id: "triple", label: "Triple", patties: 3, price: Number(triplePrice) || 0 },
+          { id: "cuadruple", label: "Cuádruple", patties: 4, price: Number(cuadruplePrice) || 0 },
+        ].filter((v) => v.price > 0);
 
     try {
       const res = await fetch("/api/products", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
         body: JSON.stringify({
           name: name.trim(),
           category,
-          bread: category === "papas" ? null : bread.trim(),
+          bread: isSinglePrice ? null : bread.trim(),
           description: description.trim(),
           imageDataUrl,
           variants,
         }),
       });
+      if (res.status === 401) {
+        onUnauthorized?.();
+        return;
+      }
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
         throw new Error(data.error || "No se pudo guardar el plato.");
@@ -173,7 +206,7 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Ej: Refuerzo #2: Dybala"
+                placeholder="Ej: Dybala o Sánguche de Milanesa"
                 className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
               />
             </div>
@@ -185,17 +218,19 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
               <select
                 id={catId}
                 value={category}
-                onChange={(e) => setCategory(e.target.value as ProductCategory)}
+                onChange={(e) => setCategory(e.target.value)}
                 className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
               >
-                <option value="refuerzos">Refuerzos (Edición Limitada)</option>
-                <option value="titulares">Titulares</option>
-                <option value="papas">Bandejas de Papas</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          {category !== "papas" && (
+          {!isSinglePrice && (
             <div>
               <label htmlFor={breadId} className="mb-1 block text-xs font-bold text-celeste-soft">
                 Tipo de pan
@@ -226,18 +261,22 @@ export function NewDishDialog({ open, onClose, onCreated }: NewDishDialogProps) 
             />
           </div>
 
-          {category === "papas" ? (
+          {isSinglePrice ? (
             <div>
-              <label className="mb-1 block text-xs font-bold text-celeste-soft">
-                Precio Bandeja (ARS)
+              <label
+                htmlFor={singlePriceId}
+                className="mb-1 block text-xs font-bold text-celeste-soft"
+              >
+                Precio único (ARS)
               </label>
               <input
+                id={singlePriceId}
                 type="number"
                 min={0}
                 step={100}
                 required
-                value={bandejaPrice}
-                onChange={(e) => setBandejaPrice(e.target.value)}
+                value={singlePrice}
+                onChange={(e) => setSinglePrice(e.target.value)}
                 className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 font-mono text-sm font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"
               />
             </div>

@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
+import { requireAdminPin } from "@/lib/admin-auth";
 import { createProduct } from "@/lib/repository";
+import { sanitizeText } from "@/lib/security";
 import type { ProductCategory, ProductVariant } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
   try {
     const body = (await request.json()) as {
       name?: string;
@@ -15,26 +20,41 @@ export async function POST(request: Request) {
       variants?: ProductVariant[];
     };
 
-    if (!body.name?.trim()) {
+    const name = sanitizeText(body.name, 80);
+    const category = sanitizeText(body.category, 60);
+    const description = sanitizeText(body.description, 400);
+
+    if (!name) {
       return NextResponse.json({ error: "Ingresá el nombre del plato." }, { status: 400 });
     }
-    if (!body.category || !["refuerzos", "titulares", "papas"].includes(body.category)) {
+    if (!category) {
       return NextResponse.json({ error: "Categoría inválida." }, { status: 400 });
     }
-    if (!body.description?.trim()) {
+    if (!description) {
       return NextResponse.json(
         { error: "Ingresá los ingredientes o descripción del plato." },
         { status: 400 }
       );
     }
 
+    const rawVariants = Array.isArray(body.variants) ? body.variants : [];
+    const variants: ProductVariant[] = rawVariants
+      .filter((v) => Number.isFinite(v.price) && v.price >= 0)
+      .map((v) => ({
+        id: sanitizeText(v.id, 30) || "unico",
+        label: sanitizeText(v.label, 30) || "Precio",
+        patties: Math.max(0, Math.min(8, Math.floor(Number(v.patties) || 0))),
+        price: Math.round(v.price),
+        compareAtPrice: v.compareAtPrice ?? null,
+      }));
+
     const product = await createProduct({
-      name: body.name.trim(),
-      category: body.category,
-      bread: body.bread?.trim() || null,
-      description: body.description.trim(),
+      name,
+      category,
+      bread: body.bread ? sanitizeText(body.bread, 60) : null,
+      description,
       imageDataUrl: body.imageDataUrl || null,
-      variants: Array.isArray(body.variants) ? body.variants : [],
+      variants,
     });
 
     return NextResponse.json({ product }, { status: 201 });

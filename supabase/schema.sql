@@ -8,18 +8,24 @@ create table if not exists public.store_settings (
   whatsapp_number text not null default '5493424365236',
   transfer_alias text not null default 'campeones.burger',
   pickup_address text not null default 'Santo Tomé — Consultar dirección por WSP',
-  estimated_time text not null default '35-45 min',
+  burgers_section_title text not null default 'Hamburguesas',
+  categories jsonb,
   schedule_label text not null default 'Miércoles a Domingos · 20:30 a 23:30 hs',
   closed_message text not null default 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!',
   admin_pin text not null default '2022',
   updated_at timestamptz not null default now()
 );
 
+-- Migraciones idempotentes sobre tablas existentes
+alter table public.store_settings add column if not exists burgers_section_title text not null default 'Hamburguesas';
+alter table public.store_settings add column if not exists categories jsonb;
+alter table public.store_settings drop column if exists estimated_time;
+
 create table if not exists public.products (
   id text primary key,
   slug text unique not null,
   name text not null,
-  category text not null check (category in ('refuerzos', 'titulares', 'papas')),
+  category text not null,
   bread text,
   description text not null,
   image_url text not null,
@@ -27,6 +33,8 @@ create table if not exists public.products (
   is_available boolean not null default true,
   sort_order integer not null default 0
 );
+
+alter table public.products drop constraint if exists products_category_check;
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
@@ -49,6 +57,8 @@ create table if not exists public.orders (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
 
 create table if not exists public.cash_closures (
   id text primary key,
@@ -129,6 +139,6 @@ begin
   end if;
 end $$;
 
-insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, estimated_time, schedule_label, closed_message, admin_pin)
-values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', '35-45 min', 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
+insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, burgers_section_title, schedule_label, closed_message, admin_pin)
+values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', 'Hamburguesas', 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
 on conflict (id) do nothing;

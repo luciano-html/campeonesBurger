@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
+import { requireAdminPin } from "@/lib/admin-auth";
 import { createCashClosure } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+export async function POST(request: Request) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
   try {
     const closure = await createCashClosure();
     return NextResponse.json({ closure }, { status: 201 });

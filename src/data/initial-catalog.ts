@@ -1,7 +1,31 @@
-import type { Product, StoreSettings } from "@/types/domain";
+import type { CategoryConfig, Product, StoreSettings } from "@/types/domain";
 
 const STORAGE_BASE =
   "https://xgarwadckjhnvhbzxxup.supabase.co/storage/v1/object/public/imagenesBurguers";
+
+export const DEFAULT_CATEGORIES: CategoryConfig[] = [
+  {
+    id: "refuerzos",
+    name: "Refuerzos",
+    pricing_mode: "burgers",
+    is_system: false,
+    sort_order: 1,
+  },
+  {
+    id: "titulares",
+    name: "Hamburguesas",
+    pricing_mode: "burgers",
+    is_system: true,
+    sort_order: 2,
+  },
+  {
+    id: "papas",
+    name: "Bandejas de Papas",
+    pricing_mode: "single",
+    is_system: false,
+    sort_order: 3,
+  },
+];
 
 export const INITIAL_SETTINGS: StoreSettings = {
   id: 1,
@@ -10,7 +34,8 @@ export const INITIAL_SETTINGS: StoreSettings = {
   whatsapp_number: "5493424365236",
   transfer_alias: "campeones.burger",
   pickup_address: "Santo Tomé — Consultar dirección por WSP",
-  estimated_time: "35-45 min",
+  burgers_section_title: "Hamburguesas",
+  categories: DEFAULT_CATEGORIES,
   schedule_label: "Miércoles a Domingos · 20:30 a 23:30 hs",
   closed_message: "Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!",
   admin_pin: "2022",

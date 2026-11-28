@@ -1,4 +1,14 @@
-export type ProductCategory = "refuerzos" | "titulares" | "papas";
+export type ProductCategory = string;
+
+export type CategoryPricingMode = "burgers" | "single";
+
+export interface CategoryConfig {
+  id: string;
+  name: string;
+  pricing_mode: CategoryPricingMode;
+  is_system: boolean;
+  sort_order: number;
+}
 
 export interface ProductVariant {
   id: string;
@@ -28,10 +38,11 @@ export interface StoreSettings {
   whatsapp_number: string;
   transfer_alias: string;
   pickup_address: string;
-  estimated_time: string;
+  burgers_section_title: string;
+  categories: CategoryConfig[];
   schedule_label: string;
   closed_message: string;
-  admin_pin: string;
+  admin_pin?: string;
   updated_at: string;
 }
 

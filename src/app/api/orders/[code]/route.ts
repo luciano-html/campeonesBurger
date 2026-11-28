@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAdminPin } from "@/lib/admin-auth";
 import { getAppState, getOrderByCode, updateOrderFields } from "@/lib/repository";
 import type { OrderStatus } from "@/types/domain";
 
@@ -20,7 +21,6 @@ export async function GET(
         whatsapp_number: state.settings.whatsapp_number,
         transfer_alias: state.settings.transfer_alias,
         pickup_address: state.settings.pickup_address,
-        estimated_time: state.settings.estimated_time,
       },
     });
   } catch (error) {
@@ -35,6 +35,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ code: string }> }
 ) {
+  const authErr = await requireAdminPin(request);
+  if (authErr) return authErr;
+
   try {
     const { code } = await params;
     const body = (await request.json()) as {
