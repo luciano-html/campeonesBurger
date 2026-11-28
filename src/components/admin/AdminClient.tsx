@@ -96,6 +96,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [aliasInput, setAliasInput] = useState(settings.transfer_alias);
   const [pickupInput, setPickupInput] = useState(settings.pickup_address);
   const [etaInput, setEtaInput] = useState(settings.estimated_time);
+  const [scheduleInput, setScheduleInput] = useState(settings.schedule_label);
   const [closedMessageInput, setClosedMessageInput] = useState(settings.closed_message);
   const [pinConfigInput, setPinConfigInput] = useState(settings.admin_pin);
   const [settingsSaved, setSettingsSaved] = useState(false);
@@ -124,6 +125,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setAliasInput(settings.transfer_alias);
     setPickupInput(settings.pickup_address);
     setEtaInput(settings.estimated_time);
+    setScheduleInput(settings.schedule_label);
     setClosedMessageInput(settings.closed_message);
     setPinConfigInput(settings.admin_pin);
   }, [
@@ -132,6 +134,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
     settings.transfer_alias,
     settings.pickup_address,
     settings.estimated_time,
+    settings.schedule_label,
     settings.closed_message,
     settings.admin_pin,
   ]);
@@ -208,6 +211,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         transfer_alias: aliasInput,
         pickup_address: pickupInput,
         estimated_time: etaInput,
+        schedule_label: scheduleInput,
         closed_message: closedMessageInput,
         admin_pin: pinConfigInput,
       }),
@@ -753,6 +757,20 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   type="text"
                   value={pickupInput}
                   onChange={(e) => setPickupInput(e.target.value)}
+                  className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="cfg-schedule" className="mb-1 block text-xs font-bold text-celeste-soft">
+                  Horarios de atención (mostrados al pie de la tienda)
+                </label>
+                <input
+                  id="cfg-schedule"
+                  type="text"
+                  value={scheduleInput}
+                  onChange={(e) => setScheduleInput(e.target.value)}
+                  placeholder="Ej: Miércoles a Domingos · 20:30 a 23:30 hs"
                   className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                 />
               </div>

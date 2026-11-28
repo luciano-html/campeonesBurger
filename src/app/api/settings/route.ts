@@ -24,6 +24,9 @@ export async function PATCH(request: Request) {
     if (typeof body.estimated_time === "string" && body.estimated_time.trim()) {
       patch.estimated_time = body.estimated_time.trim();
     }
+    if (typeof body.schedule_label === "string" && body.schedule_label.trim()) {
+      patch.schedule_label = body.schedule_label.trim();
+    }
     if (typeof body.closed_message === "string") {
       patch.closed_message = body.closed_message.trim() || "Ahora estamos cerrados.";
     }
