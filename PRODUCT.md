@@ -10,7 +10,7 @@ web
 
 ## Stack
 
-Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS 3.4 + Supabase (Postgres y Storage, accedidos solo desde el servidor), desplegado en Vercel (`https://campeonesburger.vercel.app/`) desde `main`. Si no hay variables de Supabase, la app cae a un respaldo local en servidor (`data/demo-db.json`) para operar y demostrar offline/LAN.
+Next.js 15 (App Router) + React 19 + TypeScript + Tailwind CSS 3.4 + Supabase (Postgres y Storage, accedidos solo desde el servidor), desplegado en Vercel (`https://campeonesbrg.vercel.app/`) desde `main`. Si no hay variables de Supabase, la app cae a un respaldo local en servidor (`data/demo-db.json`) para operar y demostrar offline/LAN.
 
 ## Users
 

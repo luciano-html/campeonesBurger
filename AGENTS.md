@@ -9,7 +9,7 @@ Este documento concentra **todo el contexto funcional, arquitectónico, de dise�
 ## 1. Visión general del sistema
 
 - **Negocio:** Campeones Burger (`@campeonesbrgr`), hamburguesería nocturna estilo *smash* con temática de la Selección Argentina en **Santo Tomé, Santa Fe** (Miércoles a Domingos de 20:30 a 23:30 hs).
-- **Producción:** Desplegado en Vercel (`https://campeonesburger.vercel.app/`) conectado a `main` en GitHub (`luciano-html/campeonesBurger`) y a **Supabase** (Postgres + Realtime + Storage).
+- **Producción:** Desplegado en Vercel (`https://campeonesbrg.vercel.app/`) conectado a `main` en GitHub (`luciano-html/campeonesBurger`) y a **Supabase** (Postgres + Realtime + Storage).
 - **Superficies de la aplicación:**
   1. **Tienda del cliente (`/`):** catálogo mobile-first de conversión directa. El cliente elige combos o hamburguesas (con tamaño, quita modular de ingredientes en 1 clic, opción de sumar otra bandeja de papas extra con descuento y notas), selecciona Delivery por zona o Retiro en local, método de pago y confirma. El pedido queda guardado en el servidor **antes** de abrir WhatsApp con el mensaje prearmado.
   2. **Seguimiento público (`/p/[code]?k=<token>`):** el link lleva un token aleatorio (`k` = `id` UUID del pedido) y sin él no se ve nada; vista en vivo (polling cada `2.5s`) del estado del pedido (`#CB-XXX`), desglose completo, alias copiable para transferencia y botón para reenviar/copiar el mensaje de WhatsApp.
