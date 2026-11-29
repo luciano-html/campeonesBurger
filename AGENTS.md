@@ -134,7 +134,7 @@ src/
 - **En admin:** `EditProductDialog` y `NewDishDialog` permiten editar fetas de cheddar por medallón, si incluye papas, agregar/quitar módulos y autocompletar/reconstruir desde la descripción.
 
 ### 5.3. Combos y Promos (`category === "combos"`)
-- En `StorefrontClient.tsx`, **si hay exactamente 1 promo disponible**, se destaca ocupando **todo el ancho** (formato hero horizontal grande). Si hay 2 o más, pasan a grilla de 2 columnas en desktop.
+- En `StorefrontClient.tsx`, cada promo se muestra **de a una, ocupando todo el ancho** (formato hero horizontal grande, `ComboPromoCard.tsx`). Si hay 2 o más, `ComboCarousel.tsx` las desliza **automáticamente** cada ~5 s en bucle; debajo solo hay **flechas** circulares (sin botones `Anterior`/`Siguiente` con texto) y puntos de posición. El avance se pausa con hover/foco, durante ~9 s después de un gesto del cliente, con la pestaña oculta, y se desactiva con `prefers-reduced-motion`.
 - Los componentes de cada combo (`combo_items`) se detallan en toda la trazabilidad: card, modal, carrito, seguimiento `/p/[code]`, mensaje de WhatsApp, POS, comanda 80mm y cálculo de insumos al cerrar caja.
 
 ### 5.4. Zonas de envío editables (`DeliveryZone[]`)

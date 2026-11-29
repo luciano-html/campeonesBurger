@@ -2,14 +2,15 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUp, Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
+import { Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ComboCarousel } from "@/components/store/ComboCarousel";
+import { ComboPromoCard } from "@/components/store/ComboPromoCard";
 import { ProductDialog } from "@/components/store/ProductDialog";
+import { ScrollTopButton } from "@/components/store/ScrollTopButton";
 import { useAppState } from "@/hooks/useAppState";
 import { doesProductIncludeFries } from "@/lib/burger-modules";
-import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
 import type {
@@ -205,14 +206,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
             Envío por zona desde {formatARS(minDeliveryFee)} · Retiro gratis
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-bold text-gold transition hover:bg-gold/20"
-        >
-          <ArrowUp className="h-3.5 w-3.5" />
-          Subir
-        </button>
       </div>
     </nav>
   )}
@@ -244,193 +237,18 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
               </span>
             </div>
 
-            {combos.length === 1 ? (
-              (() => {
-                const combo = combos[0];
-                const v = combo.variants[0];
-                const comboSummary = formatComboSummary(combo.combo_items, 1, products);
-                const comboHasBurgers = Boolean(
-                  combo.combo_items?.some((sub) => sub.patties > 0)
-                );
-                const showDistinctDesc = hasDistinctComboDescription(
-                  combo.description,
-                  combo.combo_items,
-                  products
-                );
-
-                return (
-                  <article
-                    className={`overflow-hidden rounded-2xl border shadow-xl transition ${
-                      combo.is_available
-                        ? "border-gold/45 bg-navy-surface hover:border-gold"
-                        : "border-navy-border/50 bg-navy-surface/50 opacity-60"
-                    }`}
-                  >
-                    <div className="grid sm:grid-cols-[240px,1fr]">
-                      <div className="relative h-52 w-full bg-[#030914] sm:h-full">
-                        <img
-                          src={combo.image_url}
-                          alt={combo.name}
-                          className="h-full w-full object-cover object-center"
-                        />
-                        <span className="absolute left-3 top-3 rounded-lg bg-gold px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-navy-deep">
-                          Promo
-                        </span>
-                      </div>
-
-                      <div className="flex flex-col justify-between p-4 sm:p-5">
-                        <div>
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                              {combo.name}
-                            </h3>
-                            {comboHasBurgers && (
-                              <span className="rounded-md border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
-                                Cada burger incluye papas
-                              </span>
-                            )}
-                          </div>
-                          {showDistinctDesc && (
-                            <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
-                              {combo.description}
-                            </p>
-                          )}
-                          {comboSummary && (
-                            <div className="mt-2.5 rounded-xl border border-celeste/35 bg-navy-deep/75 px-3 py-2 text-xs text-[#F8FAFC] tabular-nums">
-                              <span className="font-bold text-celeste">Incluye: </span>
-                              <span>{comboSummary}</span>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/80 pt-3">
-                          <div className="flex items-baseline gap-2 tabular-nums">
-                            <span className="text-2xl font-extrabold text-gold">
-                              {formatARS(v?.price ?? 0)}
-                            </span>
-                            {v?.compareAtPrice && v.compareAtPrice > v.price && (
-                              <span className="text-sm text-celeste-soft/75 line-through">
-                                {formatARS(v.compareAtPrice)}
-                              </span>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={!combo.is_available || !settings.is_open}
-                            onClick={() => setSelectedProduct(combo)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
-                          >
-                            {!settings.is_open ? (
-                              "Local cerrado"
-                            ) : combo.is_available ? (
-                              <>
-                                <Plus className="h-4 w-4" />
-                                Pedir Promo
-                              </>
-                            ) : (
-                              "Agotado hoy"
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })()
-            ) : (
-              <ComboCarousel count={combos.length}>
-                {combos.map((combo) => {
-                  const v = combo.variants[0];
-                  const comboSummary = formatComboSummary(combo.combo_items, 1, products);
-                  const comboHasBurgers = Boolean(
-                    combo.combo_items?.some((sub) => sub.patties > 0)
-                  );
-                  const showDistinctDesc = hasDistinctComboDescription(
-                    combo.description,
-                    combo.combo_items,
-                    products
-                  );
-
-                  return (
-                    <article
-                      key={combo.id}
-                      className={`flex w-full shrink-0 snap-start gap-3.5 rounded-2xl border p-3.5 shadow-lg transition md:w-[calc(50%-0.375rem)] ${
-                        combo.is_available
-                          ? "border-gold/45 bg-navy-surface hover:border-gold"
-                          : "border-navy-border/50 bg-navy-surface/50 opacity-60"
-                      }`}
-                    >
-                      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-[#030914] sm:h-32 sm:w-32">
-                        <img
-                          src={combo.image_url}
-                          alt={combo.name}
-                          className="h-full w-full object-cover object-center"
-                        />
-                        <span className="absolute left-2 top-2 rounded-md bg-gold px-2 py-0.5 text-[10px] font-extrabold uppercase text-navy-deep">
-                          Promo
-                        </span>
-                      </div>
-
-                      <div className="flex min-w-0 flex-1 flex-col justify-between">
-                        <div>
-                          <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
-                            {combo.name}
-                          </h3>
-                          {comboHasBurgers && (
-                            <span className="mt-1 inline-block rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
-                              Cada burger incluye papas
-                            </span>
-                          )}
-                          {showDistinctDesc && (
-                            <p className="mt-1.5 text-xs leading-relaxed text-celeste-soft">
-                              {combo.description}
-                            </p>
-                          )}
-                          {comboSummary && (
-                            <p className="mt-1.5 text-xs font-semibold text-[#F8FAFC] tabular-nums">
-                              <span className="text-celeste">Incluye: </span>
-                              {comboSummary}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="mt-3 flex items-center justify-between gap-2">
-                          <div className="flex items-baseline gap-1.5 tabular-nums">
-                            <span className="text-lg font-extrabold text-gold">
-                              {formatARS(v?.price ?? 0)}
-                            </span>
-                            {v?.compareAtPrice && v.compareAtPrice > v.price && (
-                              <span className="text-xs text-celeste-soft/75 line-through">
-                                {formatARS(v.compareAtPrice)}
-                              </span>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={!combo.is_available || !settings.is_open}
-                            onClick={() => setSelectedProduct(combo)}
-                            className="inline-flex items-center gap-1 rounded-xl bg-gold px-3.5 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
-                          >
-                            {!settings.is_open ? (
-                              "Cerrado"
-                            ) : combo.is_available ? (
-                              <>
-                                <Plus className="h-3.5 w-3.5" />
-                                Pedir Promo
-                              </>
-                            ) : (
-                              "Agotado"
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </ComboCarousel>
-            )}
+            <ComboCarousel>
+              {combos.map((combo, position) => (
+                <ComboPromoCard
+                  key={combo.id}
+                  combo={combo}
+                  products={products}
+                  isStoreOpen={settings.is_open}
+                  onSelect={setSelectedProduct}
+                  priority={position === 0}
+                />
+              ))}
+            </ComboCarousel>
           </section>
         )}
 
@@ -741,6 +559,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           </div>
         </div>
       )}
+
+      <ScrollTopButton raised={cartCount > 0} />
 
       <ProductDialog
         product={selectedProduct}
