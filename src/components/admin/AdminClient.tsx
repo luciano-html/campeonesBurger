@@ -379,6 +379,18 @@ export function AdminClient({ initialState }: AdminClientProps) {
     }
   };
 
+  const handleConfirmSaleAndSendLink = (order: Order) => {
+    // Se abre WhatsApp primero (dentro del toque del usuario) para que el navegador no bloquee la ventana.
+    if (order.customer_phone.trim()) {
+      window.open(
+        buildCustomerWhatsappUrl(order, { confirmed: true }),
+        "_blank",
+        "noopener,noreferrer"
+      );
+    }
+    void handleToggleWspConfirmed(order.code, true);
+  };
+
   const handleToggleWspConfirmed = async (code: string, nextConfirmed: boolean) => {
     setBusyOrderCode(code);
     try {
@@ -1135,8 +1147,12 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         onToggleWsp={() =>
                           handleToggleWspConfirmed(order.code, !order.wsp_confirmed)
                         }
+                        onConfirmSale={() => handleConfirmSaleAndSendLink(order)}
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
                         advanceLabel="Confirmar a cocina"
+                        advanceDisabledReason={
+                          order.wsp_confirmed ? undefined : "Primero confirmá la venta con el cliente"
+                        }
                         onEdit={() => setEditingOrder(order)}
                         onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
@@ -1969,6 +1985,8 @@ function OrderCard({
   queuePosition,
   busy,
   onToggleWsp,
+  onConfirmSale,
+  advanceDisabledReason,
   onRevert,
   revertLabel,
   onAdvance,
@@ -1983,6 +2001,8 @@ function OrderCard({
   queuePosition?: number;
   busy: boolean;
   onToggleWsp?: () => void;
+  onConfirmSale?: () => void;
+  advanceDisabledReason?: string;
   onRevert?: () => void;
   revertLabel?: string;
   onAdvance?: () => void;
@@ -1994,6 +2014,16 @@ function OrderCard({
   onPrint: () => void;
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
+  const isWspFlow = Boolean(onToggleWsp);
+  const waitMinutes = Math.max(0, Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000));
+  const waitTone =
+    isWspFlow && !order.wsp_confirmed
+      ? waitMinutes >= 10
+        ? "font-bold text-red-300"
+        : waitMinutes >= 5
+          ? "font-bold text-amber-300"
+          : "text-celeste-soft/80"
+      : "text-celeste-soft/80";
   const orderPatties = getOrderTotalPatties(order);
   const cashChange =
     order.payment_method === "cash" && order.cash_tendered && order.cash_tendered > order.total
@@ -2001,7 +2031,15 @@ function OrderCard({
       : 0;
 
   return (
-    <article className="rounded-lg border border-navy-border bg-[#0E213B] p-3">
+    <article
+      className={`rounded-lg border bg-[#0E213B] p-3 ${
+        isWspFlow
+          ? order.wsp_confirmed
+            ? "border-emerald-400/50"
+            : "border-red-400/50"
+          : "border-navy-border"
+      }`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2044,17 +2082,19 @@ function OrderCard({
           {hasPhone && (
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
-              <a
-                href={buildCustomerWhatsappUrl(order)}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={`Abrir WhatsApp con ${order.customer_name}`}
-                aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
-                className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
-              >
-                <MessageCircle className="h-3 w-3" />
-                WSP
-              </a>
+              {!isWspFlow && (
+                <a
+                  href={buildCustomerWhatsappUrl(order)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Abrir WhatsApp con ${order.customer_name}`}
+                  aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
+                  className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
+                >
+                  <MessageCircle className="h-3 w-3" />
+                  WSP
+                </a>
+              )}
             </div>
           )}
         </div>
@@ -2065,7 +2105,7 @@ function OrderCard({
               <Clock className="h-3 w-3" />
               {formatTimeAR(order.created_at)}
             </span>
-            <p className="text-[11px] text-celeste-soft/80">{minutesAgo(order.created_at)}</p>
+            <p className={`text-[11px] ${waitTone}`}>{minutesAgo(order.created_at)}</p>
           </div>
           <div className="flex items-center gap-1">
             <button
@@ -2165,32 +2205,75 @@ function OrderCard({
         <span className="shrink-0 text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {onToggleWsp && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onToggleWsp}
-            className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
-              order.wsp_confirmed
-                ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
-                : "border-red-400/50 bg-red-500/20 text-red-200 hover:bg-red-500/30"
-            }`}
-          >
+      {isWspFlow && (
+        <div
+          className={`mt-3 rounded-lg border p-2.5 ${
+            order.wsp_confirmed
+              ? "border-emerald-400/40 bg-emerald-500/10"
+              : "border-red-400/40 bg-red-500/10"
+          }`}
+        >
+          <p className="mb-2 flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wide">
             {order.wsp_confirmed ? (
               <>
-                <Check className="h-3.5 w-3.5" />
-                Venta concretada
+                <span className="inline-flex items-center gap-1 text-emerald-200">
+                  <Check className="h-3.5 w-3.5" />
+                  Venta concretada · Paso 2 de 2
+                </span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onToggleWsp}
+                  className="text-[11px] font-bold normal-case text-celeste-soft underline-offset-2 hover:text-[#F8FAFC] hover:underline disabled:opacity-50"
+                >
+                  Desmarcar
+                </button>
               </>
             ) : (
-              <>
-                <X className="h-3.5 w-3.5" />
-                Sin conciliar WSP
-              </>
+              <span className="text-red-200">Falta confirmar la venta · Paso 1 de 2</span>
             )}
-          </button>
-        )}
+          </p>
 
+          {order.wsp_confirmed ? (
+            hasPhone && (
+              <a
+                href={buildCustomerWhatsappUrl(order, { confirmed: true })}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Reenviar link de seguimiento por WSP
+              </a>
+            )
+          ) : (
+            <div className="space-y-2">
+              {hasPhone && (
+                <a
+                  href={buildCustomerWhatsappUrl(order)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500/25 px-3 py-2 text-xs font-extrabold text-emerald-100 transition hover:bg-emerald-500/35"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  1. Pedir confirmación por WSP
+                </a>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onConfirmSale ?? onToggleWsp}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400 disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+                {hasPhone ? "2. El cliente confirmó · enviar link" : "Marcar venta confirmada"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
         {onRevert && revertLabel && (
           <button
             type="button"
@@ -2208,9 +2291,10 @@ function OrderCard({
         {onAdvance && advanceLabel && (
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || Boolean(advanceDisabledReason)}
             onClick={onAdvance}
-            className="flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:opacity-50"
+            title={advanceDisabledReason}
+            className="min-h-[44px] flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft disabled:opacity-70"
           >
             {advanceLabel}
           </button>
@@ -2237,6 +2321,11 @@ function OrderCard({
           Comanda
         </button>
       </div>
+      {advanceDisabledReason && (
+        <p className="mt-1.5 text-[11px] font-semibold text-celeste-soft">
+          {advanceDisabledReason}.
+        </p>
+      )}
     </article>
   );
 }

@@ -150,9 +150,10 @@ export function buildCustomerWhatsappUrl(order: {
   total: number;
   status: OrderStatus;
   wsp_confirmed?: boolean;
-}): string {
+}, options?: { confirmed?: boolean }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
-  const isConfirmed = Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
+  const isConfirmed =
+    Boolean(options?.confirmed) || Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
 
   const message = isConfirmed
     ? `¡Tu pedido está confirmado! Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`
