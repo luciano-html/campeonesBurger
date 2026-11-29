@@ -28,3 +28,6 @@ Thumbs.db
 next-env.d.ts
 
 .vercel
+
+# skills locales de agentes (herramientas, no código de la app)
+/.claude/skills/
