@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getRawAdminPin } from "@/lib/repository";
-import { sanitizeText, timingSafePinMatch } from "@/lib/security";
+import { adminDeniedResponse, authenticatePin } from "@/lib/admin-auth";
+import { sanitizeText } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -8,9 +8,12 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as { pin?: string };
     const candidate = sanitizeText(body.pin, 32);
-    const expected = await getRawAdminPin();
-    if (!timingSafePinMatch(candidate, expected)) {
-      return NextResponse.json({ error: "PIN incorrecto." }, { status: 401 });
+    const check = await authenticatePin(candidate, request);
+    if (check !== "ok") {
+      if (check === "invalid" || check === "missing") {
+        return NextResponse.json({ error: "PIN incorrecto." }, { status: 401 });
+      }
+      return adminDeniedResponse(check);
     }
     return NextResponse.json({ ok: true });
   } catch {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicErrorMessage } from "@/lib/security";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { restoreOrder } from "@/lib/repository";
 import type { Order } from "@/types/domain";
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ order: restored });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "No se pudo restaurar la comanda" },
+      { error: publicErrorMessage(error, "No se pudo restaurar la comanda") },
       { status: 400 }
     );
   }

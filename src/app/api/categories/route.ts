@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { createCategory, reorderCategories } from "@/lib/repository";
-import { sanitizeText } from "@/lib/security";
+import { sanitizeText, publicErrorMessage } from "@/lib/security";
 import type { CategoryPricingMode } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ categories }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "No se pudo crear la categoría" },
+      { error: publicErrorMessage(error, "No se pudo crear la categoría") },
       { status: 400 }
     );
   }
@@ -45,7 +45,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ categories });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "No se pudo reordenar categorías" },
+      { error: publicErrorMessage(error, "No se pudo reordenar categorías") },
       { status: 400 }
     );
   }

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { requireAdminPin } from "@/lib/admin-auth";
+import { checkAdminPin, requireAdminPin } from "@/lib/admin-auth";
+import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp, timingSafeEqualText, publicErrorMessage } from "@/lib/security";
 import {
   deleteOrder,
   getAppState,
@@ -12,15 +14,35 @@ import type { OrderStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Detalle de un pedido. Solo accede quien tiene el token de seguimiento (`?k=`, el `id` aleatorio
+ * del pedido que recibe el cliente al confirmar) o el gestor con PIN válido. Los códigos `CB-XXX`
+ * son secuenciales, por eso NUNCA alcanzan por sí solos.
+ */
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ code: string }> }
 ) {
   try {
     const { code } = await params;
-    const [order, state] = await Promise.all([getOrderByCode(code), getAppState()]);
-    if (!order) {
-      return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+    const token = (new URL(request.url).searchParams.get("k") ?? "").slice(0, 80);
+    const isAdmin = request.headers.get("x-admin-pin")
+      ? (await checkAdminPin(request)) === "ok"
+      : false;
+
+    const [order, state] = await Promise.all([
+      getOrderByCode(code),
+      getAppState({ includePrivate: false }),
+    ]);
+
+    if (!order || (!isAdmin && !timingSafeEqualText(token, order.id))) {
+      const allowed = await rateLimit(`trk:${getClientIp(request)}`, {
+        limit: 30,
+        windowSeconds: 600,
+      });
+      return allowed
+        ? NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 })
+        : NextResponse.json({ error: "Demasiados intentos. Probá más tarde." }, { status: 429 });
     }
     return NextResponse.json({
       order,
@@ -32,7 +54,7 @@ export async function GET(
     });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error cargando pedido" },
+      { error: publicErrorMessage(error, "Error cargando pedido") },
       { status: 500 }
     );
   }
@@ -80,7 +102,7 @@ export async function PATCH(
     return NextResponse.json({ order });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error actualizando pedido" },
+      { error: publicErrorMessage(error, "Error actualizando pedido") },
       { status: 500 }
     );
   }
@@ -103,7 +125,7 @@ export async function PUT(
     return NextResponse.json({ order });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "No se pudo guardar la edición" },
+      { error: publicErrorMessage(error, "No se pudo guardar la edición") },
       { status: 400 }
     );
   }
@@ -125,7 +147,7 @@ export async function DELETE(
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error eliminando pedido" },
+      { error: publicErrorMessage(error, "Error eliminando pedido") },
       { status: 400 }
     );
   }

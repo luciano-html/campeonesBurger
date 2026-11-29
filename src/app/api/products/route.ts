@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { createProduct } from "@/lib/repository";
-import { sanitizeText } from "@/lib/security";
+import { sanitizeText, publicErrorMessage } from "@/lib/security";
 import type {
   ComboComponentItem,
   ProductCategory,
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ product }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error creando el plato" },
+      { error: publicErrorMessage(error, "Error creando el plato") },
       { status: 400 }
     );
   }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicErrorMessage } from "@/lib/security";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { deleteCategory } from "@/lib/repository";
 
@@ -17,7 +18,7 @@ export async function DELETE(
     return NextResponse.json(result);
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "No se pudo eliminar la categoría" },
+      { error: publicErrorMessage(error, "No se pudo eliminar la categoría") },
       { status: 400 }
     );
   }

@@ -150,7 +150,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     setCheckoutOpen(false);
     const waUrl = buildWhatsappUrl(settings.whatsapp_number, order.whatsapp_message);
     window.open(waUrl, "_blank", "noopener,noreferrer");
-    router.push(`/p/${order.code}`);
+    router.push(`/p/${order.code}?k=${encodeURIComponent(order.id)}`);
   };
 
   const featuredRefuerzo = refuerzos[0] ?? null;

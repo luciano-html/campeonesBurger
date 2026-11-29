@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publicErrorMessage } from "@/lib/security";
 import { requireAdminPin } from "@/lib/admin-auth";
 import { deleteProduct, updateProduct } from "@/lib/repository";
 import type { UpdateProductInput } from "@/lib/repository";
@@ -22,7 +23,7 @@ export async function PATCH(
     return NextResponse.json({ product });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error actualizando producto" },
+      { error: publicErrorMessage(error, "Error actualizando producto") },
       { status: 400 }
     );
   }
@@ -44,7 +45,7 @@ export async function DELETE(
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error eliminando producto" },
+      { error: publicErrorMessage(error, "Error eliminando producto") },
       { status: 500 }
     );
   }

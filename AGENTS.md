@@ -1,0 +1,233 @@
+# Contexto de Desarrollo y Reglas del Proyecto — Campeones Burger (`AGENTS.md`)
+
+Este documento concentra **todo el contexto funcional, arquitectónico, de diseño, base de datos y reglas de trabajo** necesario para continuar el desarrollo de **Campeones Burger** desde cualquier *agent harness* (Claude Code, Codex, Cursor, Windsurf, Gemini CLI, OpenCode, Antigravity, etc.) sin pérdida de contexto ni regresiones.
+
+> **Fuente de verdad actual:** `PRODUCT.md` y `FUERA_DEL_MVP.md` reflejan el alcance fundacional del primer MVP. Varias funcionalidades allí listadas como futuras (combos/promos, recetas modulares, zonas de envío, POS local, cierre de caja e insumos) **ya están en producción**. Ante cualquier contradicción con esos dos archivos históricos, **prevalecen este `AGENTS.md`, `DESIGN.md`, `src/types/domain.ts` y `supabase/schema.sql`**.
+
+---
+
+## 1. Visión general del sistema
+
+- **Negocio:** Campeones Burger (`@campeonesbrgr`), hamburguesería nocturna estilo *smash* con temática de la Selección Argentina en **Santo Tomé, Santa Fe** (Miércoles a Domingos de 20:30 a 23:30 hs).
+- **Producción:** Desplegado en Vercel (`https://campeonesburger.vercel.app/`) conectado a `main` en GitHub (`luciano-html/campeonesBurger`) y a **Supabase** (Postgres + Realtime + Storage).
+- **Superficies de la aplicación:**
+  1. **Tienda del cliente (`/`):** catálogo mobile-first de conversión directa. El cliente elige combos o hamburguesas (con tamaño, quita modular de ingredientes en 1 clic, opción de sumar otra bandeja de papas extra con descuento y notas), selecciona Delivery por zona o Retiro en local, método de pago y confirma. El pedido queda guardado en el servidor **antes** de abrir WhatsApp con el mensaje prearmado.
+  2. **Seguimiento público (`/p/[code]?k=<token>`):** el link lleva un token aleatorio (`k` = `id` UUID del pedido) y sin él no se ve nada; vista en vivo (polling cada `2.5s`) del estado del pedido (`#CB-XXX`), desglose completo, alias copiable para transferencia y botón para reenviar/copiar el mensaje de WhatsApp.
+  3. **Consola operativa (`/admin`):** protegida por PIN (`x-admin-pin`, inicial de desarrollo `2022`, mínimo 6 caracteres al cambiarlo, guardado hasheado con scrypt; en el navegador queda en `sessionStorage`). Incluye:
+     - **Pedidos:** buscador, botón `Pedido mostrador` (POS rápido sin fotos) y tablero Kanban de 4 columnas en tiempo real.
+     - **Carta y Precios:** edición rápida de precios/stock, creación y edición completa de platos, combos/promos, imágenes y recetas modulares.
+     - **Ganancias (derecha de la nav):** arqueo abierto, historial de cierres de caja por fecha, reimpresión de comandas y conteo automático de insumos vendidos.
+     - **Configuración (derecha de la nav):** zonas y valores de envío editables, porcentaje de descuento de papas en combo, WhatsApp, alias, dirección de retiro, horarios, categorías dinámicas y cambio de PIN.
+  4. **Comanda térmica de 80mm (`ThermalTicketDialog.tsx`):** el planchero **no usa pantalla KDS**; trabaja exclusivamente con el ticket impreso en papel térmico de 80mm (blanco y negro puro, **sin precios**).
+
+---
+
+## 2. Stack técnico, entorno y comandos
+
+- **Framework y runtime:** Next.js 15 (App Router) + React 19 + TypeScript 5.7.
+- **Estilos y tipografías:** Tailwind CSS 3.4 + `@fontsource/barlow-condensed`, `@fontsource/manrope`, `@fontsource/jetbrains-mono` + íconos `lucide-react`.
+- **Persistencia dual (`src/lib/repository.ts`):**
+  - **Modo `"supabase"`:** activo cuando existen `NEXT_PUBLIC_SUPABASE_URL` y alguna key pública (`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` o `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY` — ver `src/lib/supabase-client.ts`). El navegador **no** se conecta a Supabase: todo pasa por `/api` y la sincronización es por polling cada `2.5s` (`src/hooks/useAppState.ts`). El servidor usa `SUPABASE_SERVICE_ROLE_KEY` (o `SUPABASE_SECRET_KEY`) y sube fotos al bucket público `imagenesBurguers`.
+  - **Modo `"local"`:** fallback automático sin variables cloud hacia `data/demo-db.json` con cola serializada en memoria (`enqueueWrite`) y subida de imágenes a `public/images/uploads/`.
+- **Entorno local habitual:** Windows + PowerShell. En PowerShell 5.1 encadenar comandos con `;` (o `if ($LASTEXITCODE -eq 0)`) en lugar de `&&`, y usar `npm.cmd` si la política de ejecución bloquea `npm.ps1`.
+
+### Comandos de desarrollo y verificación obligatoria
+
+```bash
+npm run dev         # Servidor local en 0.0.0.0:3000
+npm run typecheck   # tsc --noEmit (OBLIGATORIO antes de cerrar cualquier tarea)
+npm run build       # next build de producción (OBLIGATORIO antes de cerrar cualquier tarea)
+```
+
+Si el harness cuenta con el CLI de `/impeccable`:
+```bash
+impeccable detect --json src   # Debe devolver [] (cero anti-patrones visuales)
+```
+*(Si `impeccable detect` modifica `.impeccable/hook.cache.json`, restaurarlo con `git checkout -- .impeccable/hook.cache.json`).*
+
+---
+
+## 3. Reglas de trabajo acordadas con el usuario (CRÍTICAS)
+
+1. **Idioma:** responder siempre en español (Argentina, *voseo*), claro y conciso.
+2. **NO hacer `git commit` ni `git push` salvo pedido explícito:** solo commitear/pushear cuando el usuario lo ordene (`"push"`, `"pushea"`). Nunca incluir en commits carpetas locales no rastreadas (como `informacion/` o `data/`) ni archivos de caché (`.impeccable/hook.cache.json`).
+3. **Regla permanente sobre `supabase/schema.sql`:**
+   - El archivo `supabase/schema.sql` debe ser **100% autocontenido e idempotente** (`create table if not exists`, `alter table ... add column if not exists`, `drop constraint if exists` + `add constraint`, bloques `do $$ ... $$` para Realtime y políticas RLS, `on conflict do nothing`). El flujo del usuario es borrar el SQL Editor de Supabase, pegar el archivo completo y presionar **Run**.
+   - **Cada vez que se modifique `supabase/schema.sql`, se debe incluir el archivo `supabase/schema.sql` completo en la respuesta** listo para copiar y pegar.
+4. **Seguridad (ver sección 9):** nunca exponer pedidos, cierres ni datos de clientes en endpoints o props públicos, nunca usar claves de servidor con prefijo `NEXT_PUBLIC`, y toda ruta nueva que modifique datos pasa por `requireAdminPin`.
+5. **Compatibilidad pre-migración en `src/lib/repository.ts`:**
+   - Como Vercel despliega apenas se hace `git push` y el usuario puede correr `supabase/schema.sql` después, cualquier columna o `check constraint` nueva agregada al código **debe tener fallback en `repository.ts`** (capturando errores de columna inexistente / `schema cache` / `check constraint` de PostgREST y reintentando la escritura con el payload compatible anterior) para no romper pedidos ni ediciones en vivo.
+
+---
+
+## 4. Mapa de arquitectura del código
+
+```text
+supabase/
+  schema.sql                              # Esquema Postgres + migraciones + RLS + Realtime + Storage + seed
+src/
+  types/domain.ts                         # Contratos centrales: Product, Order, StoreSettings, CashClosure, etc.
+  data/initial-catalog.ts                 # Seed de las 11 burgers, 3 bandejas de papas, categorías y settings base
+  hooks/useAppState.ts                    # Sincronización viva (polling 2.5s con huella JSON; con PIN trae el snapshot admin)
+  lib/
+    admin-auth.ts                         # Validación del header x-admin-pin: scrypt + límite de intentos por IP (429)
+    rate-limit.ts                         # Límite de intentos (RPC `rate_limit_hit` en Supabase, respaldo en memoria)
+    burger-modules.ts                     # Zonas por defecto, recetas modulares de las 11 burgers e inferencia
+    combos.ts                             # Resolución y formateo de componentes de combos/promos
+    format.ts                             # Formato ARS ($ X.XXX), hora AR (America/Argentina/Buenos_Aires)
+    repository.ts                         # Capa única de lectura/escritura (Supabase + fallback JSON local)
+    security.ts                           # Sanitización, hash de PIN (scrypt), validación de imágenes (host y firma de bytes), IP del cliente
+    supabase-client.ts                    # Cliente de Supabase SOLO de servidor (service_role; respaldo con key pública pre-migración)
+    supplies.ts                           # Cálculo de medallones, panes, fetas de cheddar y resumen de ventas
+    whatsapp.ts                           # Generador de mensaje WhatsApp cliente->local y local->cliente
+  app/
+    page.tsx                              # SSR inicial de tienda (/)
+    p/[code]/page.tsx                     # SSR inicial de seguimiento de orden (/p/CB-XXX)
+    admin/page.tsx                        # SSR inicial del panel (/admin)
+    api/
+      state/route.ts                      # GET snapshot: público (sin pedidos ni cierres) o completo con PIN válido
+      admin/auth/route.ts                 # POST verificación de PIN
+      orders/route.ts                     # POST crear orden (web o pos con PIN)
+      orders/[code]/route.ts              # GET detalle (requiere token `?k=` o PIN), PATCH estado/wsp_confirmed, PUT edición, DELETE
+      orders/restore/route.ts             # POST restaurar comanda eliminada (Undo)
+      products/route.ts                   # POST crear plato o combo
+      products/[id]/route.ts              # PATCH actualizar precio/stock/receta, DELETE eliminar plato
+      products/restore/route.ts           # POST restaurar plato/combo eliminado (Undo)
+      categories/route.ts                 # POST crear categoría, PATCH reordenar
+      categories/[id]/route.ts            # DELETE eliminar categoría (conservando sus platos)
+      cash-closures/route.ts              # POST ejecutar cierre de caja sobre órdenes en 'completed'
+      settings/route.ts                   # PATCH actualizar configuración global y zonas de envío
+      health/route.ts                     # GET healthcheck
+  components/
+    CampeonesEmblem.tsx                   # Escudo SVG propio de la marca
+    UndoBanner.tsx                        # Banner contextual inline accesible para acciones Deshacer (8s)
+    store/
+      StorefrontClient.tsx                # Catálogo cliente, hero de promo única, carrito flotante
+      ProductDialog.tsx                   # Modal de plato/combo: variantes, chips modulares, papas extra
+      CheckoutDialog.tsx                  # Modal de checkout: zonas de envío, pago y redirección a WSP
+      OrderTrackingClient.tsx             # Pantalla /p/[code] con barra de progreso en 4 pasos
+    admin/
+      AdminClient.tsx                     # Shell /admin, Kanban 4 columnas, Editor de Carta, Configuración, Cierre
+      PosOrderDialog.tsx                  # Carga rápida de mostrador / WhatsApp directo (botonera sin fotos)
+      EditOrderDialog.tsx                 # Edición completa de comanda existente
+      ThermalTicketDialog.tsx             # Vista previa e impresión de comanda térmica 80mm para plancha
+      EditProductDialog.tsx               # Editor completo de burger/plato/combo y constructor modular
+      NewDishDialog.tsx                   # Alta de nuevo plato/hamburguesa modular
+      NewComboDialog.tsx                  # Alta de nuevo combo/promo
+      EarningsPanel.tsx                   # Panel de Ganancias, cierres históricos y tira de insumos
+```
+
+---
+
+## 5. Reglas de negocio vigentes (NO alterar sin pedido explícito)
+
+### 5.1. Papas incluidas en hamburguesas + porción extra en combo
+- **Todas las hamburguesas vienen con su porción de papas incluida** (`includes_fries: true` por defecto para categorías en modo `burgers`). Esto debe verse explícitamente tanto en mobile como en desktop (`Todas vienen con papas` / `Incluye papas` en `StorefrontClient.tsx`, e `Incluye porción de papas` en `ProductDialog.tsx`).
+- Dentro de `ProductDialog.tsx`, el bloque `¿Sumás otra bandeja de papas aparte?` aclara que la burger ya trae sus papas y que esta opción suma **otra bandeja extra** con descuento (`combo_papas_discount_pct`, default `10%`).
+- Las opciones de papas extra deben renderizarse en **lista de 1 columna (`grid-cols-1`) sin `truncate`**, mostrando el nombre completo del tipo de papa (`+ Papas Clásicas`, `+ Papas con Cheddar`, `+ Papas Campeones`).
+
+### 5.2. Hamburguesas modulares (`src/lib/burger-modules.ts`)
+- Las 11 hamburguesas están reconstruidas modularmente en base a sus ingredientes reales (`ProductIngredientModule[]`):
+  - Burgers con *doble cheddar* (`julian-alvarez`, `toro-martinez`, `rodrigo-dp`, `leandro-paredes`, `enzo-fernandez`): **2 fetas de cheddar por medallón** (`quantity: 2, scaleWithPatties: true, isCheddarSlices: true`).
+  - Resto de burgers con cheddar (`nico-paz`, `leyenda`, `dibu-martinez`, `fideo-di-maria`, `diegote`, `angelito-2-0`): **1 feta de cheddar por medallón**.
+- **En tienda:** el cliente puede tocar chips de ingredientes para quitarlos en 1 clic (`removed_ingredients`, con botón `Deshacer quitas`). Al crear la orden, `mergeRemovedIntoComment` antepone `SIN <INGREDIENTE>` al comentario del ítem para que impacte en cocina, comanda 80mm y WhatsApp.
+- **En admin:** `EditProductDialog` y `NewDishDialog` permiten editar fetas de cheddar por medallón, si incluye papas, agregar/quitar módulos y autocompletar/reconstruir desde la descripción.
+
+### 5.3. Combos y Promos (`category === "combos"`)
+- En `StorefrontClient.tsx`, **si hay exactamente 1 promo disponible**, se destaca ocupando **todo el ancho** (formato hero horizontal grande). Si hay 2 o más, pasan a grilla de 2 columnas en desktop.
+- Los componentes de cada combo (`combo_items`) se detallan en toda la trazabilidad: card, modal, carrito, seguimiento `/p/[code]`, mensaje de WhatsApp, POS, comanda 80mm y cálculo de insumos al cerrar caja.
+
+### 5.4. Zonas de envío editables (`DeliveryZone[]`)
+- Existen **5 zonas iniciales** en `DEFAULT_DELIVERY_ZONES`:
+  1. `Centro`: `$ 1.500`
+  2. `Después de Sarmiento`: `$ 2.000`
+  3. `Adelina`: `$ 2.000` *(registros antiguos llamados `"Después de Adelina"` se normalizan automáticamente a `"Adelina"` en `normalizeDeliveryZones`)*.
+  4. `Sauce (zona Mate)`: `$ 6.000`
+  5. `Country`: `$ 7.500`
+- Son editables desde `/admin` -> `Configuración`. Nunca usar `truncate` en botones de selección de zona para no cortar nombres como `"Después de Sarmiento"`.
+
+### 5.5. Reglas de Checkout web y POS de mostrador
+- **Nombre del cliente obligatorio siempre:** tanto en pedidos web como en ventas locales desde `PosOrderDialog` y `EditOrderDialog` (`POST /api/orders` y `repository.ts` rechazan nombres vacíos; no existe fallback silencioso a `"Mostrador"`).
+- **Efectivo (`¿Con cuánto pagás?`) opcional:** el cliente o cajero puede dejar vacío el campo de efectivo; solo si escribe un monto se valida que cubra el total (en web) y se calcula el vuelto.
+- **Limpieza automática del POS:** al cerrar `PosOrderDialog` (con `X`, `Cancelar`, `Esc` o clic fuera), siempre se ejecuta `resetPos()` para que el siguiente pedido de mostrador arranque limpio.
+
+### 5.6. Flujo del tablero Kanban en `/admin` (4 columnas)
+- **Navegación superior:** `Pedidos` y `Carta y Precios` a la izquierda; `Ganancias` y `Configuración` alineadas a la derecha (`ml-auto`).
+- **Columna 1 — `Pendiente WSP/MOSTRADOR` (`pending_wsp`):**
+  - Orden estricto **FIFO** (`created_at` ascendente: primera en entrar = primera en salir).
+  - Numeración visible `#1`, `#2`, `#3`... hasta `#N` calculada sobre todas las órdenes pendientes reales.
+  - Pedidos `web` entran con `wsp_confirmed: false` (botón rojo `Sin conciliar WSP` -> verde `Venta concretada`); pedidos `pos` entran ya con `wsp_confirmed: true`.
+- **Columna 2 — `En preparación` (`preparing`):**
+  - Muestra el conteo vivo de medallones en plancha (`X med. en plancha`).
+  - **Bifurcación obligatoria al avanzar:**
+    - Si `fulfillment_type === "delivery"` -> botón `Enviar a reparto` (`delivering`).
+    - Si `fulfillment_type === "pickup"` (Retiro / Local) -> **JAMÁS pasa por `En reparto`**. Muestra `Por entregar` (`ready_pickup`, arriba en Columna 4) y atajo en 1 clic `Ya entregado` (`completed`).
+- **Columna 3 — `En reparto` (`delivering`):**
+  - **Exclusiva para órdenes `delivery`**.
+- **Columna 4 — `Entregado` (dividida en 2 bloques):**
+  1. **Bloque superior — `Por entregar en local` (`ready_pickup`, o `delivering` legado con `pickup`):** bolsas de local/retiro que ya salieron de cocina pero esperan retiro/cobro en mostrador. Botón `Marcar Entregado` -> `completed`, y `Atrás` -> `preparing`.
+  2. **Bloque inferior — `Entregados` (`completed` sin `closure_id`):** pedidos efectivamente entregados. **Son los únicos que contabiliza y archiva el botón `Cerrar caja`**. `Atrás` devuelve a `ready_pickup` si es `pickup`, o a `delivering` si es `delivery`.
+
+### 5.7. Cierre de caja e insumos (`src/lib/supplies.ts`, `EarningsPanel.tsx`, `CloseCashDialog`)
+- **Insumos que interesan al dueño en el cierre de caja (SOLO estos tres):**
+  1. **`Medallones smash`** (`total_patties`)
+  2. **`Panes` por tipo** (`Pan Brioche`, `Pan Artesano Bimbo`, etc.)
+  3. **`Fetas de cheddar`** (`total_cheddar_slices`, multiplicando fetas por medallón y **restando automáticamente** los ítems donde el cliente quitó el cheddar por chip modular o comentario `"sin cheddar"` / `"sin queso"`).
+  - *No mostrar conteo de bandejas ni otros extras en el resumen de insumos del cierre.*
+- **Paridad 1:1 en `Confirmar cierre de caja`:** `CloseCashDialog` muestra exactamente los mismos montos (`Transferencia`, `Efectivo`, `Envíos incluidos`, `Total acumulado`), insumos y `Detalle de lo vendido` (`buildItemsSummaryFromOrders`, incluyendo burgers, combos y bandejas de papas) que luego quedan guardados en `Ganancias`, más un aviso preventivo ámbar si todavía quedan pedidos abiertos en `Por entregar en local`, `En reparto` o `En preparación`.
+
+### 5.8. Comanda térmica de 80mm (`ThermalTicketDialog.tsx`)
+- Papel blanco `#FFFFFF`, tinta negra `#000000`, fuente `JetBrains Mono`, **sin ningún precio ni total en dinero**.
+- En envíos `delivery`, encuadrar `ENVIAR A (ZONA):` + dirección + referencia dentro de `border-2 border-black`.
+- Al pie (cuando `showTotals && totalPatties > 0`): imprimir **únicamente** `TOTAL MEDALLONES PLANCHA: X`. **No repetir `BANDEJAS DE PAPAS:`** debajo porque las porciones de papas ya aparecen listadas en los ítems de arriba.
+
+---
+
+## 6. Invariantes técnicas y trampas conocidas (Gotchas)
+
+1. **No pisar inputs mientras el usuario escribe (Polling cada 2.5s):**
+   - `useAppState` consulta `/api/state` cada `2.5s`. Aunque compara huella JSON para no mutar estado sin cambios, **cualquier pedido nuevo entrante actualiza `state`**.
+   - **Regla estricta:** en modales y formularios (`ProductDialog`, `EditProductDialog`, `EditOrderDialog`, `AdminClient` settings/zonas/precios), **NUNCA** sincronizar `useState` dentro de un `useEffect` que dependa de referencias de objetos (`[product]`, `[order]`, `[settings]`) sin un guard de identidad (`initializedProductIdRef.current !== product.id`) o bandera `dirtyRef` (`settingsDirtyRef`, `zonesDirtyRef`). De lo contrario, al borrarse un campo mientras se edita, a los 2 segundos se reescribe solo con el valor viejo del servidor.
+2. **Botón `Deshacer` en acciones destructivas (`UndoBanner.tsx`):**
+   - Todas las acciones destructivas (quitar ítem en carrito/POS/edición de orden, borrar comanda, borrar plato/combo, quitar variante/módulo/componente de combo, borrar categoría o zona de envío) tienen opción de **Deshacer**.
+   - Usar siempre el componente inline `<UndoBanner />` **dentro** de la vista o `<dialog>` activo. **Nunca** renderizar toasts flotantes fuera de un `<dialog>` abierto con `.showModal()`, porque el DOM externo queda `inert` y no recibe clics.
+3. **Diálogos nativos `<dialog>`:**
+   - Todos los modales usan `<dialog {...({ closedby: "any" } as Record<string, string>)}>` abierto mediante `.showModal()`, acompañado del `useEffect` de fallback de clic sobre backdrop para navegadores sin soporte nativo de `closedBy`.
+   - Para imprimir la comanda de 80mm sin recortes de scroll del modal, `ThermalTicketDialog` monta un portal dedicado (`#thermal-ticket-print-root` en `document.body`) controlado por `@media print` en `src/app/globals.css`.
+4. **Escapado de `$` en respuestas Markdown de agentes (si el harness renderiza LaTeX/KaTeX):**
+   - Dos signos `$` sueltos en un mismo párrafo activan modo matemático en varios visores. Escribir precios dentro de backticks (`` `$ 2.000` ``) o escapados (`\$ 2.000`, nunca ambos juntos).
+
+---
+
+## 7. Reglas del Sistema de Diseño (`DESIGN.md` / `/impeccable`)
+
+Dirección estética: **"La Caja Nocturna de la Selección"**.
+
+- **Paleta y roles estrictos:**
+  - Fondos tienda: `#05101F` (`navy-deep`), `#0B1D36` (`navy-surface`), `#112849` (`navy-elevated`), borde `#1E3A63` (`navy-border`).
+  - Fondos `/admin`: `#071426` (lienzo) y `#0E213B` (paneles/cards).
+  - **Dorado trofeo (`#F5C518` / hover `#EAB308` con texto `#05101F`):** reservado **exclusivamente** para CTAs primarios de conversión/avance y precios destacados. Nunca usarlo como fondo decorativo pasivo.
+  - **Celeste bandera (`#6CC4EE`):** estados seleccionados, bordes activos, badges de pan, anillos `:focus-visible` y guarda cuadrillé superior de `6px`.
+  - **Texto:** crema `#F8FAFC` (primario) y celeste apagado `#A6C3E0` (`celeste-soft` para texto secundario; **prohibido** usar grises neutros puros sin tinte azul).
+- **Reglas tipográficas y geométricas auditadas:**
+  - `Barlow Condensed` uppercase (`font-display`) en títulos de tienda; `Manrope` en cuerpo, formularios y todo `/admin`; `JetBrains Mono` (`font-mono`) en códigos `#CB-XXX`, alias, tickets 80mm y conteos exactos.
+  - **`tabular-nums` obligatorio** en todos los precios, subtotales, contadores de unidades, badges `#1..#N`, medallones, fetas de cheddar y horarios.
+  - **Prohibido** usar *eyebrows* / *kickers* en mayúsculas chicas arriba de encabezados (`<h1>`, `<h2>`, `<h3>`).
+  - **Prohibido** usar bordes de acento de un solo lado (`border-l-*` / `border-left`); toda alerta, comentario o tarjeta usa borde perimetral completo (`border`).
+  - **Prohibido** usar emojis Unicode como íconos en la interfaz web; usar siempre `lucide-react` o `CampeonesEmblem`.
+
+---
+
+## 9. Seguridad (invariantes y despliegue)
+
+- **Modelo de acceso:** el navegador nunca habla con Supabase. Las tablas tienen RLS activo **sin políticas** para `anon`/`authenticated` (ver `supabase/schema.sql`); solo el servidor accede con `SUPABASE_SERVICE_ROLE_KEY` (o `SUPABASE_SECRET_KEY`). Esas variables van en Vercel y en `.env.local`, **jamás** con prefijo `NEXT_PUBLIC`.
+- **Orden de despliegue al migrar:** 1) cargar `SUPABASE_SERVICE_ROLE_KEY` en Vercel y redeployar, 2) recién entonces correr `supabase/schema.sql`. Si se corre antes, la app pierde acceso a los datos. Sin la clave de servidor, `supabase-client.ts` usa la key pública (solo sirve mientras RLS siga abierto).
+- **Datos de clientes:** `/api/state` y el SSR de `/`, `/admin` y `/p/[code]` usan `getAppState({ includePrivate: false })`: **sin pedidos ni cierres de caja**. El panel recibe el snapshot completo (`scope: "admin"`) recién al mandar un PIN válido en `x-admin-pin`.
+- **Seguimiento de pedidos:** los códigos `#CB-XXX` son secuenciales, así que no alcanzan. El acceso exige el token `?k=<order.id>` (UUID aleatorio) o PIN de admin; si falla responde `404`.
+- **PIN:** se guarda hasheado (scrypt). Un PIN viejo en texto plano se migra solo en el primer ingreso válido. Mínimo 6 caracteres. En modo Supabase, si no se puede leer el PIN se deniega el acceso (nunca se cae a `2022`).
+- **Límites de intentos (`rate-limit.ts`):** 8 PIN fallidos por IP cada 15 min (`429`), pedidos web 12 por IP y 4 por teléfono cada 10 min, intentos fallidos de seguimiento 30 por IP cada 10 min. Se comparten entre instancias vía la función SQL `rate_limit_hit`; sin ella usan memoria por instancia.
+- **Entradas del cliente:** el precio de un pedido web se recalcula siempre en el servidor. `PUT /api/orders/[code]` conserva o resuelve el precio desde la carta (no confía en `unitPrice`), y `restore` de comandas y platos reconstruye el objeto campo por campo. Máximo 40 ítems por pedido.
+- **Imágenes:** solo PNG/JPG/WebP con firma de bytes válida (máx. ~5 MB), URL `https` de Supabase o rutas `/images/...`. Se rechaza SVG y cualquier otro host.
+- **Errores:** las rutas devuelven mensajes genéricos (`publicErrorMessage`); el detalle de la base se registra en el log del servidor (`dbError`).
+- **Cabeceras:** CSP, HSTS, `X-Frame-Options: DENY`, `nosniff` y `Cache-Control: no-store` en `/api/*` (`next.config.mjs`). Si se agrega un dominio externo (fuentes, analytics, imágenes), hay que sumarlo a la CSP.
+- **Pendiente recomendado antes de producción:** cambiar el PIN inicial, captcha en el checkout (p. ej. Cloudflare Turnstile) y sesión con cookie `httpOnly` en lugar del PIN en `sessionStorage`.

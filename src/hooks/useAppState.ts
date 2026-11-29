@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { getSupabaseBrowserClient } from "@/lib/supabase-client";
 import type { AppStateSnapshot } from "@/types/domain";
 
 function getSnapshotFingerprint(data: AppStateSnapshot): string {
   return JSON.stringify({
     mode: data.mode,
+    scope: data.scope,
     settings: data.settings,
     products: data.products,
     orders: data.orders,
@@ -14,12 +14,20 @@ function getSnapshotFingerprint(data: AppStateSnapshot): string {
   });
 }
 
-export function useAppState(initialState: AppStateSnapshot) {
+/**
+ * Sincronización viva por polling cada 2,5 s contra `/api/state`.
+ * El navegador no se conecta directo a Supabase: con `adminPin` válido el servidor devuelve el
+ * snapshot completo (pedidos y cierres); sin PIN solo devuelve configuración y carta.
+ */
+export function useAppState(initialState: AppStateSnapshot, adminPin?: string) {
   const [state, setState] = useState<AppStateSnapshot>(initialState);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch("/api/state", { cache: "no-store" });
+      const res = await fetch("/api/state", {
+        cache: "no-store",
+        headers: adminPin ? { "x-admin-pin": adminPin } : undefined,
+      });
       if (!res.ok) return;
       const data = (await res.json()) as AppStateSnapshot;
       setState((prev) =>
@@ -28,39 +36,15 @@ export function useAppState(initialState: AppStateSnapshot) {
     } catch {
       // Mantiene el último estado válido si hay microcorte de red
     }
-  }, []);
+  }, [adminPin]);
 
   useEffect(() => {
+    void refresh();
     const interval = window.setInterval(() => {
       void refresh();
     }, 2500);
-
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase || state.mode !== "supabase") {
-      return () => window.clearInterval(interval);
-    }
-
-    const channel = supabase
-      .channel("campeones-live-sync")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => {
-        void refresh();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "store_settings" }, () => {
-        void refresh();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "products" }, () => {
-        void refresh();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "cash_closures" }, () => {
-        void refresh();
-      })
-      .subscribe();
-
-    return () => {
-      window.clearInterval(interval);
-      void supabase.removeChannel(channel);
-    };
-  }, [refresh, state.mode]);
+    return () => window.clearInterval(interval);
+  }, [refresh]);
 
   return { state, setState, refresh, isSyncing: false };
 }

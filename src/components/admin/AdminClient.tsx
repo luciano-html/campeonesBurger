@@ -122,15 +122,16 @@ function toDraftZones(zones?: DeliveryZone[] | null): DraftDeliveryZone[] {
 }
 
 export function AdminClient({ initialState }: AdminClientProps) {
-  const { state, setState, refresh } = useAppState(initialState);
+  const [adminPin, setAdminPin] = useState("");
+  const { state, setState, refresh } = useAppState(initialState, adminPin || undefined);
   const { settings, products, orders, cash_closures, mode } = state;
   const categories = settings.categories ?? [];
 
   const [checkingSession, setCheckingSession] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
-  const [adminPin, setAdminPin] = useState("");
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState(false);
+  const [pinLocked, setPinLocked] = useState(false);
 
   const [activeTab, setActiveTab] = useState<"orders" | "menu" | "earnings" | "settings">(
     "orders"
@@ -149,6 +150,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [posOpen, setPosOpen] = useState(false);
 
   const seenOrderIdsRef = useRef<Set<string>>(new Set(initialState.orders.map((o) => o.id)));
+  const primedOrdersRef = useRef(false);
 
   // Estado local del formulario de configuración
   const settingsDirtyRef = useRef(false);
@@ -245,6 +247,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
   }, []);
 
   useEffect(() => {
+    // Los pedidos solo llegan con scope "admin" (PIN válido). La primera carga no hace sonar la alerta.
+    if (state.scope !== "admin") return;
+    const wasPrimed = primedOrdersRef.current;
+    primedOrdersRef.current = true;
     let hasNewCustomerOrder = false;
     for (const order of orders) {
       if (!seenOrderIdsRef.current.has(order.id)) {
@@ -258,10 +264,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
         }
       }
     }
-    if (unlocked && soundEnabled && hasNewCustomerOrder) {
+    if (wasPrimed && unlocked && soundEnabled && hasNewCustomerOrder) {
       playNewOrderChime();
     }
-  }, [orders, soundEnabled, unlocked]);
+  }, [orders, soundEnabled, unlocked, state.scope]);
 
   useEffect(() => {
     if (activeTab !== "settings") {
@@ -317,7 +323,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
         } catch {
           // Ignora
         }
+      } else if (res.status === 429) {
+        setPinLocked(true);
+        setPinError(false);
       } else {
+        setPinLocked(false);
         setPinError(true);
       }
     } catch {
@@ -569,7 +579,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       setSettingsError(data.error || "No se pudo guardar la configuración.");
       return;
     }
-    if (trimmedNewPin.length >= 4) {
+    if (trimmedNewPin.length >= 6) {
       setAdminPin(trimmedNewPin);
       setPinConfigInput("");
       try {
@@ -847,6 +857,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
             </div>
             {pinError && (
               <p className="text-xs font-semibold text-red-300">PIN incorrecto. Probá de nuevo.</p>
+            )}
+            {pinLocked && (
+              <p className="text-xs font-semibold text-red-300">
+                Demasiados intentos fallidos. Esperá unos minutos y volvé a probar.
+              </p>
             )}
           </div>
 
@@ -1681,7 +1696,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       settingsDirtyRef.current = true;
                       setPinConfigInput(e.target.value);
                     }}
-                    placeholder="Dejar vacío para mantener el actual"
+                    placeholder="Dejar vacío para mantener el actual (mínimo 6 caracteres)"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                   />
                 </div>

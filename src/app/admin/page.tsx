@@ -15,6 +15,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminPage() {
-  const initialState = await getAppState();
+  // Sin pedidos ni cierres: el panel los pide recién después de validar el PIN
+  const initialState = await getAppState({ includePrivate: false });
   return <AdminClient initialState={initialState} />;
 }

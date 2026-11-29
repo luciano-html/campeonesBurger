@@ -1,8 +1,20 @@
 import { NextResponse } from "next/server";
-import { requireAdminPin } from "@/lib/admin-auth";
+import { invalidateAdminPinCache, requireAdminPin } from "@/lib/admin-auth";
 import { updateStoreSettings } from "@/lib/repository";
-import { sanitizeText } from "@/lib/security";
-import type { StoreSettings } from "@/types/domain";
+import { hashPin, MIN_PIN_LENGTH, sanitizeText, publicErrorMessage } from "@/lib/security";
+import type { DeliveryZone, StoreSettings } from "@/types/domain";
+
+function slugifyZone(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "zona"
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +33,27 @@ export async function PATCH(request: Request) {
       body.delivery_fee >= 0
     ) {
       patch.delivery_fee = Math.round(body.delivery_fee);
+    }
+    if (Array.isArray(body.delivery_zones)) {
+      const zones: DeliveryZone[] = body.delivery_zones
+        .slice(0, 30)
+        .map((z) => {
+          const name = sanitizeText(z?.name, 60);
+          const price = Number(z?.price);
+          return {
+            id: sanitizeText(z?.id, 60) || slugifyZone(name),
+            name,
+            price: Number.isFinite(price) ? Math.max(0, Math.min(1_000_000, Math.round(price))) : 0,
+          };
+        })
+        .filter((z) => z.name.length > 0);
+      if (zones.length === 0) {
+        return NextResponse.json(
+          { error: "Dejá al menos una zona de envío activa." },
+          { status: 400 }
+        );
+      }
+      patch.delivery_zones = zones;
     }
     if (
       typeof body.combo_papas_discount_pct === "number" &&
@@ -56,20 +89,22 @@ export async function PATCH(request: Request) {
     }
     if (typeof body.admin_pin === "string" && body.admin_pin.trim().length > 0) {
       const cleanPin = sanitizeText(body.admin_pin, 32);
-      if (cleanPin.length < 4) {
+      if (cleanPin.length < MIN_PIN_LENGTH) {
         return NextResponse.json(
-          { error: "El PIN debe tener al menos 4 dígitos." },
+          { error: `El PIN debe tener al menos ${MIN_PIN_LENGTH} caracteres.` },
           { status: 400 }
         );
       }
-      patch.admin_pin = cleanPin;
+      // El PIN se guarda hasheado (scrypt), nunca en texto plano
+      patch.admin_pin = await hashPin(cleanPin);
     }
 
     const settings = await updateStoreSettings(patch);
+    if (patch.admin_pin) invalidateAdminPinCache();
     return NextResponse.json({ settings });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error guardando configuración" },
+      { error: publicErrorMessage(error, "Error guardando configuración") },
       { status: 500 }
     );
   }

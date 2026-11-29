@@ -1,5 +1,14 @@
 -- Esquema completo e idempotente para Campeones Burger en Supabase
 -- Podés borrar el editor, pegar este archivo entero y darle a Run en cada actualización
+--
+-- ⚠️ ORDEN DE DESPLIEGUE (importante):
+--   1) Cargá SUPABASE_SERVICE_ROLE_KEY en Vercel (y en .env.local) y redeployá.
+--      Es la clave "service_role" / "secret" de Supabase: SOLO del servidor, nunca con prefijo NEXT_PUBLIC.
+--   2) Recién después corré este archivo. Cierra las tablas para el rol público (anon):
+--      si lo corrés ANTES de cargar la clave, la app deja de poder leer y escribir.
+--
+-- Seguridad: las tablas quedan con RLS activo y SIN políticas para anon/authenticated. Solo el servidor
+-- de la app (service_role) accede a los datos; el navegador nunca se conecta a Supabase.
 
 create table if not exists public.store_settings (
   id integer primary key default 1,
@@ -103,94 +112,120 @@ create table if not exists public.cash_closures (
 -- Migraciones idempotentes sobre cash_closures
 alter table public.cash_closures add column if not exists supplies_summary jsonb;
 
--- Habilitar Realtime de forma segura (sin fallar si ya está agregada la tabla)
+-- La app ya no usa Supabase Realtime (sincroniza por polling contra /api/state):
+-- se quitan las tablas de la publicación para que sus cambios no se difundan.
 do $$
+declare
+  t text;
 begin
-  begin
-    alter publication supabase_realtime add table public.orders;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.store_settings;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.products;
-  exception when duplicate_object then null;
-  end;
-  begin
-    alter publication supabase_realtime add table public.cash_closures;
-  exception when duplicate_object then null;
-  end;
+  foreach t in array array['orders', 'store_settings', 'products', 'cash_closures'] loop
+    begin
+      execute format('alter publication supabase_realtime drop table public.%I', t);
+    exception when others then null;
+    end;
+  end loop;
 end $$;
 
--- Permisos para PostgREST (anon / authenticated) con RLS
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+-- Límite de intentos compartido entre instancias (PIN de empleado, pedidos, seguimiento)
+create table if not exists public.rate_limits (
+  key text primary key,
+  window_start timestamptz not null default now(),
+  hits integer not null default 0
+);
 
--- Habilitar Row Level Security (RLS) en todas las tablas
+create or replace function public.rate_limit_hit(
+  p_key text,
+  p_limit integer,
+  p_window_seconds integer,
+  p_increment boolean default true
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_step integer := case when p_increment then 1 else 0 end;
+  v_hits integer;
+begin
+  insert into public.rate_limits as r (key, window_start, hits)
+  values (p_key, now(), v_step)
+  on conflict (key) do update
+    set window_start = case
+          when r.window_start < now() - make_interval(secs => p_window_seconds) then now()
+          else r.window_start
+        end,
+        hits = case
+          when r.window_start < now() - make_interval(secs => p_window_seconds) then v_step
+          else r.hits + v_step
+        end
+  returning r.hits into v_hits;
+
+  if random() < 0.02 then
+    delete from public.rate_limits where window_start < now() - interval '1 day';
+  end if;
+
+  if p_increment then
+    return v_hits <= p_limit;
+  end if;
+  return v_hits < p_limit;
+end;
+$$;
+
+revoke all on function public.rate_limit_hit(text, integer, integer, boolean) from public, anon, authenticated;
+grant execute on function public.rate_limit_hit(text, integer, integer, boolean) to service_role;
+
+-- Row Level Security activo en todas las tablas
 alter table public.store_settings enable row level security;
 alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.cash_closures enable row level security;
+alter table public.rate_limits enable row level security;
 
--- Políticas de acceso (100% idempotentes, incluyendo borrado y restauración de comandas/productos)
+-- Se eliminan TODAS las políticas anteriores (eran de lectura/escritura pública) y se retiran los permisos a anon/authenticated.
+-- Sin políticas, anon y authenticated no pueden leer ni escribir nada; service_role (servidor de la app) sí.
 do $$
+declare
+  pol record;
 begin
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public read settings') then
-    create policy "Public read settings" on public.store_settings for select using (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public write settings') then
-    create policy "Public write settings" on public.store_settings for all using (true) with check (true);
-  end if;
-
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'Public read products') then
-    create policy "Public read products" on public.products for select using (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'Public write products') then
-    create policy "Public write products" on public.products for all using (true) with check (true);
-  end if;
-
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public read orders') then
-    create policy "Public read orders" on public.orders for select using (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public insert orders') then
-    create policy "Public insert orders" on public.orders for insert with check (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public update orders') then
-    create policy "Public update orders" on public.orders for update using (true) with check (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'orders' and policyname = 'Public delete orders') then
-    create policy "Public delete orders" on public.orders for delete using (true);
-  end if;
-
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'cash_closures' and policyname = 'Public read cash_closures') then
-    create policy "Public read cash_closures" on public.cash_closures for select using (true);
-  end if;
-  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'cash_closures' and policyname = 'Public insert cash_closures') then
-    create policy "Public insert cash_closures" on public.cash_closures for insert with check (true);
-  end if;
+  for pol in
+    select policyname, tablename
+    from pg_policies
+    where schemaname = 'public'
+      and tablename in ('store_settings', 'products', 'orders', 'cash_closures', 'rate_limits')
+  loop
+    execute format('drop policy if exists %I on public.%I', pol.policyname, pol.tablename);
+  end loop;
 end $$;
 
--- Storage bucket público y política idempotente para imágenes
+revoke all on public.store_settings from anon, authenticated;
+revoke all on public.products from anon, authenticated;
+revoke all on public.orders from anon, authenticated;
+revoke all on public.cash_closures from anon, authenticated;
+revoke all on public.rate_limits from anon, authenticated;
+grant all on public.store_settings, public.products, public.orders, public.cash_closures, public.rate_limits to service_role;
+
+-- Storage: el bucket sigue siendo público para LEER las fotos por URL, pero ya nadie puede subir o borrar con la key pública
+-- (las fotos las sube el servidor con service_role). Se limita tamaño y tipo de archivo.
 insert into storage.buckets (id, name, public)
 values ('imagenesBurguers', 'imagenesBurguers', true)
 on conflict (id) do update set public = true;
 
 do $$
 begin
-  if not exists (
-    select 1 from pg_policies
-    where schemaname = 'storage'
-      and tablename = 'objects'
-      and policyname = 'Public upload imagenesBurguers'
-  ) then
-    create policy "Public upload imagenesBurguers"
-      on storage.objects
-      for all
-      using (bucket_id = 'imagenesBurguers')
-      with check (bucket_id = 'imagenesBurguers');
-  end if;
+  begin
+    drop policy if exists "Public upload imagenesBurguers" on storage.objects;
+  exception when others then
+    raise notice 'No se pudo quitar la política de subida pública de storage.objects: %', sqlerrm;
+  end;
+  begin
+    update storage.buckets
+    set file_size_limit = 5242880,
+        allowed_mime_types = array['image/png', 'image/jpeg', 'image/webp']
+    where id = 'imagenesBurguers';
+  exception when others then
+    raise notice 'No se pudo limitar tamaño/tipo del bucket: %', sqlerrm;
+  end;
 end $$;
 
 -- Seed inicial de configuración con las 5 zonas de envío (solo si aún no existe la fila id = 1)

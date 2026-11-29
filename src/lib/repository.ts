@@ -6,7 +6,7 @@ import {
   DEFAULT_DELIVERY_ZONES,
   mergeRemovedIntoComment,
 } from "@/lib/burger-modules";
-import { sanitizeText, validateSafeImageInput } from "@/lib/security";
+import { hasValidImageSignature, sanitizeText, validateSafeImageInput } from "@/lib/security";
 import { buildItemsSummaryFromOrders, calculateSuppliesSummary } from "@/lib/supplies";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
 import { buildWhatsappMessage } from "@/lib/whatsapp";
@@ -44,6 +44,12 @@ const LOCAL_DB_PATH = path.join(DATA_DIR, "data-demo-unused");
 const ACTUAL_LOCAL_DB_PATH = path.join(DATA_DIR, "demo-db.json");
 void LOCAL_DB_PATH;
 const UPLOADS_DIR = path.join(process.cwd(), "public", "images", "uploads");
+
+/** Registra el detalle del error de la base y devuelve uno genérico (no se filtran detalles internos al cliente). */
+function dbError(error: { message?: string; code?: string } | null | undefined): Error {
+  console.error("[db]", error?.code ?? "", error?.message ?? "");
+  return new Error("No se pudo completar la operación en la base de datos. Probá de nuevo.");
+}
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -269,12 +275,14 @@ export async function getRawAdminPin(): Promise<string> {
           .select("admin_pin")
           .eq("id", 1)
           .maybeSingle();
-        if (!error && data && typeof data.admin_pin === "string" && data.admin_pin.trim()) {
+        if (!error && data && typeof data.admin_pin === "string") {
           return data.admin_pin.trim();
         }
       } catch {
-        // Fallback a DB local
+        // Falla cerrado
       }
+      // En modo Supabase JAMÁS se cae a un PIN por defecto: si no se puede leer, se deniega el acceso.
+      return "";
     }
   }
 
@@ -282,7 +290,11 @@ export async function getRawAdminPin(): Promise<string> {
   return db.settings.admin_pin?.trim() || INITIAL_SETTINGS.admin_pin || "2022";
 }
 
-export async function getAppState(): Promise<AppStateSnapshot> {
+export async function getAppState(
+  options: { includePrivate?: boolean } = {}
+): Promise<AppStateSnapshot> {
+  const includePrivate = options.includePrivate !== false;
+  const emptyRows = { data: [] as unknown[], error: null as null };
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
     if (supabase) {
@@ -291,12 +303,20 @@ export async function getAppState(): Promise<AppStateSnapshot> {
         const [settingsRes, productsRes, ordersRes, closuresRes] = await Promise.all([
           supabase.from("store_settings").select("*").eq("id", 1).single(),
           supabase.from("products").select("*").order("sort_order", { ascending: true }),
-          supabase.from("orders").select("*").order("created_at", { ascending: false }).limit(120),
-          supabase
-            .from("cash_closures")
-            .select("*")
-            .order("closed_at", { ascending: false })
-            .limit(60),
+          includePrivate
+            ? supabase
+                .from("orders")
+                .select("*")
+                .order("created_at", { ascending: false })
+                .limit(120)
+            : Promise.resolve(emptyRows),
+          includePrivate
+            ? supabase
+                .from("cash_closures")
+                .select("*")
+                .order("closed_at", { ascending: false })
+                .limit(60)
+            : Promise.resolve(emptyRows),
         ]);
 
         if (!settingsRes.error && !productsRes.error && !ordersRes.error) {
@@ -324,12 +344,16 @@ export async function getAppState(): Promise<AppStateSnapshot> {
     mode: "local",
     settings: sanitizePublicSettings(db.settings),
     products: [...db.products].sort((a, b) => a.sort_order - b.sort_order),
-    orders: [...db.orders].sort(
-      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    ),
-    cash_closures: [...db.cash_closures].sort(
-      (a, b) => new Date(b.closed_at).getTime() - new Date(a.closed_at).getTime()
-    ),
+    orders: includePrivate
+      ? [...db.orders].sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        )
+      : [],
+    cash_closures: includePrivate
+      ? [...db.cash_closures].sort(
+          (a, b) => new Date(b.closed_at).getTime() - new Date(a.closed_at).getTime()
+        )
+      : [],
     updatedAt: db.updatedAt,
   };
 }
@@ -623,7 +647,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           continue;
         }
         if (finalError) {
-          throw new Error(finalError.message);
+          throw dbError(finalError);
         }
       }
 
@@ -686,7 +710,21 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 }
 
 export async function getOrderByCode(code: string): Promise<Order | null> {
-  const cleanCode = code.toUpperCase().replace(/^#/, "");
+  const cleanCode = sanitizeText(code, 24).toUpperCase().replace(/^#/, "");
+  if (!/^CB-\d{1,9}$/.test(cleanCode)) return null;
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("code", cleanCode)
+        .maybeSingle();
+      if (!error) return (data as Order | null) ?? null;
+    }
+  }
+
   const state = await getAppState();
   return state.orders.find((o) => o.code.toUpperCase() === cleanCode) ?? null;
 }
@@ -726,7 +764,7 @@ export async function updateOrderFields(
         throw new Error("Falta ejecutar la migración SQL de wsp_confirmed en Supabase.");
       }
       if (error) {
-        throw new Error(error.message);
+        throw dbError(error);
       }
     }
   }
@@ -755,6 +793,33 @@ export interface UpdateOrderFullInput {
   payment_method: PaymentMethod;
   cash_tendered?: number | null;
   items: OrderItem[];
+}
+
+/**
+ * Al editar una comanda el precio NUNCA se toma del cliente: se conserva el de la línea original
+ * o se resuelve desde la carta. Solo si el producto ya no existe se acepta un valor acotado.
+ */
+function resolveEditedUnitPrice(
+  item: OrderItem,
+  productsMap: Map<string, Product>,
+  existingOrder: Order | null,
+  comboPapasPct: number
+): number {
+  const previous = existingOrder?.items?.find(
+    (line) => line.productId === item.productId && line.variantId === item.variantId
+  );
+  if (previous) return Math.max(0, Math.round(Number(previous.unitPrice) || 0));
+
+  const product = productsMap.get(item.productId);
+  if (product) {
+    if (item.variantId === "combo-papas" && product.category === "papas") {
+      const base = product.variants[0]?.price ?? 0;
+      return Math.round(base * (1 - comboPapasPct / 100));
+    }
+    const variant = product.variants.find((v) => v.id === item.variantId);
+    if (variant) return variant.price;
+  }
+  return Math.max(0, Math.min(500_000, Math.round(Number(item.unitPrice) || 0)));
 }
 
 export async function updateOrderFull(
@@ -832,7 +897,12 @@ export async function updateOrderFull(
       variantId: sanitizeText(item.variantId, 40) || "unico",
       variantLabel: sanitizeText(item.variantLabel, 40) || "Precio",
       patties: Math.max(0, Math.min(20, Math.floor(Number(item.patties) || 0))),
-      unitPrice: Math.max(0, Math.round(Number(item.unitPrice) || 0)),
+      unitPrice: resolveEditedUnitPrice(
+        item,
+        productsMap,
+        existingOrder,
+        settings.combo_papas_discount_pct ?? 10
+      ),
       quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
       comment: sanitizeText(item.comment, 260),
       removed_ingredients: sanitizeRemovedIngredients(item.removed_ingredients),
@@ -940,9 +1010,9 @@ export async function updateOrderFull(
             delivery_zone_name: deliveryZoneName,
           };
         }
-        if (retry.error) throw new Error(retry.error.message);
+        if (retry.error) throw dbError(retry.error);
       }
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error);
     }
   }
 
@@ -971,7 +1041,7 @@ export async function deleteOrder(code: string): Promise<boolean> {
         .eq("code", cleanCode)
         .select("id")
         .maybeSingle();
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error);
       if (!data) {
         const stillThere = await getOrderByCode(cleanCode);
         if (stillThere) {
@@ -995,14 +1065,156 @@ export async function deleteOrder(code: string): Promise<boolean> {
   });
 }
 
-export async function restoreOrder(orderSnapshot: Order): Promise<Order> {
-  const cleanOrder: Order = {
-    ...orderSnapshot,
-    code: sanitizeText(orderSnapshot.code, 24).toUpperCase(),
-    customer_name: sanitizeText(orderSnapshot.customer_name, 80) || "Cliente",
-    customer_phone: sanitizeText(orderSnapshot.customer_phone, 32),
+function clampInt(value: unknown, min: number, max: number, fallback = min): number {
+  const num = Math.floor(Number(value));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function safeIsoDate(value: unknown): string {
+  const parsed = typeof value === "string" ? new Date(value) : null;
+  return parsed && Number.isFinite(parsed.getTime())
+    ? parsed.toISOString()
+    : new Date().toISOString();
+}
+
+function sanitizeComboItemsList(raw: unknown): ComboComponentItem[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  return raw.slice(0, 30).map((entry) => {
+    const ci = (entry ?? {}) as Partial<ComboComponentItem>;
+    return {
+      productId: sanitizeText(ci.productId, 80) || "item",
+      name: sanitizeText(ci.name, 80) || "Producto",
+      category: sanitizeText(ci.category, 60) || "titulares",
+      bread: ci.bread ? sanitizeText(ci.bread, 60) : null,
+      variantId: sanitizeText(ci.variantId, 40) || "unico",
+      variantLabel: sanitizeText(ci.variantLabel, 40) || "Precio",
+      patties: clampInt(ci.patties, 0, 20),
+      quantity: clampInt(ci.quantity, 1, 20),
+    };
+  });
+}
+
+const ORDER_STATUS_VALUES: OrderStatus[] = [
+  "pending_wsp",
+  "preparing",
+  "ready_pickup",
+  "delivering",
+  "completed",
+  "cancelled",
+];
+
+/** Reconstruye una comanda a partir de un snapshot del cliente, campo por campo (sin confiar en nada). */
+function sanitizeOrderSnapshot(raw: Order): Order {
+  const code = sanitizeText(raw?.code, 24).toUpperCase().replace(/^#/, "");
+  if (!/^CB-\d{1,9}$/.test(code)) {
+    throw new Error("Datos de comanda inválidos");
+  }
+
+  const rawItems = Array.isArray(raw.items) ? raw.items.slice(0, 60) : [];
+  if (rawItems.length === 0) throw new Error("Datos de comanda inválidos");
+  const items: OrderItem[] = rawItems.map((entry) => {
+    const item = (entry ?? {}) as Partial<OrderItem>;
+    return {
+      productId: sanitizeText(item.productId, 80) || "item",
+      name: sanitizeText(item.name, 80) || "Producto",
+      category: sanitizeText(item.category, 60) || "titulares",
+      bread: item.bread ? sanitizeText(item.bread, 60) : null,
+      variantId: sanitizeText(item.variantId, 40) || "unico",
+      variantLabel: sanitizeText(item.variantLabel, 40) || "Precio",
+      patties: clampInt(item.patties, 0, 20),
+      unitPrice: clampInt(item.unitPrice, 0, 500_000),
+      quantity: clampInt(item.quantity, 1, 30),
+      comment: sanitizeText(item.comment, 260),
+      removed_ingredients: sanitizeRemovedIngredients(item.removed_ingredients),
+      combo_items: sanitizeComboItemsList(item.combo_items),
+    };
+  });
+
+  const fulfillment: FulfillmentType = raw.fulfillment_type === "delivery" ? "delivery" : "pickup";
+  const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+  const deliveryFee = fulfillment === "delivery" ? clampInt(raw.delivery_fee, 0, 100_000) : 0;
+  const cashTendered = clampInt(raw.cash_tendered, 0, 10_000_000, 0);
+
+  return {
+    id: sanitizeText(raw.id, 64) || crypto.randomUUID(),
+    code,
+    source: raw.source === "pos" ? "pos" : "web",
+    customer_name: sanitizeText(raw.customer_name, 80) || "Cliente",
+    customer_phone: sanitizeText(raw.customer_phone, 32),
+    fulfillment_type: fulfillment,
+    delivery_zone_id:
+      fulfillment === "delivery" ? sanitizeText(raw.delivery_zone_id, 60) || null : null,
+    delivery_zone_name:
+      fulfillment === "delivery" ? sanitizeText(raw.delivery_zone_name, 80) || null : null,
+    address: fulfillment === "delivery" ? sanitizeText(raw.address, 180) || null : null,
+    address_notes:
+      fulfillment === "delivery" ? sanitizeText(raw.address_notes, 180) || null : null,
+    payment_method: raw.payment_method === "transfer" ? "transfer" : "cash",
+    cash_tendered: cashTendered > 0 ? cashTendered : null,
+    items,
+    subtotal,
+    delivery_fee: deliveryFee,
+    total: subtotal + deliveryFee,
+    status: ORDER_STATUS_VALUES.includes(raw.status) ? raw.status : "pending_wsp",
+    whatsapp_message: sanitizeText(raw.whatsapp_message, 4000),
+    wsp_confirmed: Boolean(raw.wsp_confirmed),
+    closure_id: raw.closure_id ? sanitizeText(raw.closure_id, 64) || null : null,
+    created_at: safeIsoDate(raw.created_at),
     updated_at: new Date().toISOString(),
   };
+}
+
+/** Reconstruye un plato/combo a partir de un snapshot del cliente, campo por campo. */
+function sanitizeProductSnapshot(raw: Product): Product {
+  const id = sanitizeText(raw?.id, 80);
+  if (!id) throw new Error("Datos de producto inválidos");
+
+  const variants: ProductVariant[] = (Array.isArray(raw.variants) ? raw.variants.slice(0, 12) : [])
+    .filter((v) => Number.isFinite(Number(v?.price)) && Number(v.price) >= 0)
+    .map((v) => ({
+      id: sanitizeText(v.id, 30) || "unico",
+      label: sanitizeText(v.label, 30) || "Precio",
+      patties: clampInt(v.patties, 0, 20),
+      price: clampInt(v.price, 0, 5_000_000),
+      compareAtPrice:
+        v.compareAtPrice &&
+        Number.isFinite(Number(v.compareAtPrice)) &&
+        Number(v.compareAtPrice) > 0
+          ? clampInt(v.compareAtPrice, 0, 5_000_000)
+          : null,
+    }));
+  if (variants.length === 0) throw new Error("Datos de producto inválidos");
+
+  let imageUrl = DEFAULT_BURGER_IMAGE;
+  try {
+    imageUrl = validateSafeImageInput(raw.image_url) ?? DEFAULT_BURGER_IMAGE;
+  } catch {
+    imageUrl = DEFAULT_BURGER_IMAGE;
+  }
+
+  return {
+    id,
+    slug: sanitizeText(raw.slug || raw.id, 80) || id,
+    name: sanitizeText(raw.name, 80) || "Plato",
+    category: sanitizeText(raw.category, 60) || "titulares",
+    bread: raw.bread ? sanitizeText(raw.bread, 60) || null : null,
+    description: sanitizeText(raw.description, 400) || "Plato restaurado.",
+    image_url: imageUrl,
+    variants,
+    includes_fries: typeof raw.includes_fries === "boolean" ? raw.includes_fries : null,
+    ingredients: sanitizeIngredientModules(raw.ingredients),
+    combo_items: sanitizeComboItemsList(raw.combo_items),
+    trays_per_unit:
+      typeof raw.trays_per_unit === "number" ? clampInt(raw.trays_per_unit, 0, 50) : null,
+    extra_supplies: sanitizeSupplyItems(raw.extra_supplies),
+    is_available: raw.is_available !== false,
+    sort_order: clampInt(raw.sort_order, 0, 100_000, 0),
+  };
+}
+
+export async function restoreOrder(orderSnapshot: Order): Promise<Order> {
+  const cleanOrder = sanitizeOrderSnapshot(orderSnapshot);
 
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
@@ -1023,9 +1235,9 @@ export async function restoreOrder(orderSnapshot: Order): Promise<Order> {
           .select("*")
           .single();
         if (!retry.error && retry.data) return retry.data as Order;
-        if (retry.error) throw new Error(retry.error.message);
+        if (retry.error) throw dbError(retry.error);
       }
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error);
     }
   }
 
@@ -1098,7 +1310,7 @@ export async function updateStoreSettings(
             "Falta ejecutar el archivo schema.sql actualizado en Supabase para guardar esta configuración."
           );
         }
-        throw new Error(error.message);
+        throw dbError(error);
       }
     }
   }
@@ -1310,7 +1522,7 @@ export async function updateProduct(
             "Ejecutá el archivo schema.sql actualizado en Supabase para guardar la receta modular e insumos."
           );
         }
-        throw new Error(error.message);
+        throw dbError(error);
       }
     }
   }
@@ -1338,7 +1550,7 @@ export async function deleteProduct(id: string): Promise<boolean> {
         .eq("id", id)
         .select("id")
         .maybeSingle();
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error);
       return Boolean(data);
     }
   }
@@ -1354,13 +1566,7 @@ export async function deleteProduct(id: string): Promise<boolean> {
 }
 
 export async function restoreProduct(productSnapshot: Product): Promise<Product> {
-  const cleanProduct: Product = {
-    ...productSnapshot,
-    id: sanitizeText(productSnapshot.id, 80) || `item-${Date.now()}`,
-    slug: sanitizeText(productSnapshot.slug || productSnapshot.id, 80) || `item-${Date.now()}`,
-    name: sanitizeText(productSnapshot.name, 80) || "Plato",
-    description: sanitizeText(productSnapshot.description, 400) || "Plato restaurado.",
-  };
+  const cleanProduct = sanitizeProductSnapshot(productSnapshot);
 
   if (isSupabaseConfigured()) {
     const supabase = createSupabaseServerClient();
@@ -1385,9 +1591,9 @@ export async function restoreProduct(productSnapshot: Product): Promise<Product>
           .select("*")
           .single();
         if (!retry.error && retry.data) return retry.data as Product;
-        if (retry.error) throw new Error(retry.error.message);
+        if (retry.error) throw dbError(retry.error);
       }
-      if (error) throw new Error(error.message);
+      if (error) throw dbError(error);
     }
   }
 
@@ -1436,6 +1642,9 @@ async function persistProductImage(
   const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
   const contentType = `image/${ext === "jpg" ? "jpeg" : ext}`;
   const buffer = Buffer.from(match[2], "base64");
+  if (!hasValidImageSignature(buffer, ext) || buffer.length > 5_500_000) {
+    throw new Error("El archivo no es una imagen PNG, JPG o WebP válida.");
+  }
   const filename = `${slug}-${Date.now()}.${ext}`;
 
   if (isSupabaseConfigured()) {
@@ -1598,7 +1807,7 @@ export async function createProduct(input: {
             "Ejecutá primero el archivo schema.sql actualizado en Supabase para habilitar combos e insumos."
           );
         }
-        throw new Error(error.message);
+        throw dbError(error);
       }
     }
   }

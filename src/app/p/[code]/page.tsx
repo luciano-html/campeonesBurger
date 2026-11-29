@@ -1,16 +1,26 @@
 import Link from "next/link";
 import { getAppState, getOrderByCode } from "@/lib/repository";
 import { OrderTrackingClient } from "@/components/store/OrderTrackingClient";
+import { timingSafeEqualText } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrderTrackingPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ code: string }>;
+  searchParams: Promise<{ k?: string | string[] }>;
 }) {
   const { code } = await params;
-  const [order, state] = await Promise.all([getOrderByCode(code), getAppState()]);
+  const { k } = await searchParams;
+  const token = (Array.isArray(k) ? k[0] : k) ?? "";
+  const [foundOrder, state] = await Promise.all([
+    getOrderByCode(code),
+    getAppState({ includePrivate: false }),
+  ]);
+  // El link de seguimiento incluye un token aleatorio: el código #CB-XXX solo no alcanza
+  const order = foundOrder && timingSafeEqualText(token.slice(0, 80), foundOrder.id) ? foundOrder : null;
 
   if (!order) {
     return (
@@ -32,6 +42,7 @@ export default async function OrderTrackingPage({
   return (
     <OrderTrackingClient
       initialOrder={order}
+      trackingToken={order.id}
       whatsappNumber={state.settings.whatsapp_number}
       transferAlias={state.settings.transfer_alias}
       pickupAddress={state.settings.pickup_address}

@@ -188,6 +188,8 @@ export interface CashClosure {
 
 export interface AppStateSnapshot {
   mode: "supabase" | "local";
+  /** `public`: sin pedidos ni cierres (visitantes). `admin`: snapshot completo (PIN válido). */
+  scope?: "public" | "admin";
   settings: StoreSettings;
   products: Product[];
   orders: Order[];

@@ -21,6 +21,8 @@ import type { Order, OrderStatus } from "@/types/domain";
 
 interface OrderTrackingClientProps {
   initialOrder: Order;
+  /** Token aleatorio del link de seguimiento (`?k=`). */
+  trackingToken: string;
   whatsappNumber: string;
   transferAlias: string;
   pickupAddress: string;
@@ -89,6 +91,7 @@ const STEP_INDEX: Record<OrderStatus, number> = {
 
 export function OrderTrackingClient({
   initialOrder,
+  trackingToken,
   whatsappNumber,
   transferAlias,
   pickupAddress,
@@ -103,7 +106,9 @@ export function OrderTrackingClient({
   useEffect(() => {
     const timer = window.setInterval(async () => {
       try {
-        const res = await fetch(`/api/orders/${order.code}`, { cache: "no-store" });
+        const res = await fetch(`/api/orders/${order.code}?k=${encodeURIComponent(trackingToken)}`, {
+          cache: "no-store",
+        });
         if (!res.ok) return;
         const data = (await res.json()) as {
           order?: Order;
@@ -122,7 +127,7 @@ export function OrderTrackingClient({
       }
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [order.code]);
+  }, [order.code, trackingToken]);
 
   const meta = getStatusMeta(order);
   const StatusIcon = meta.icon;
