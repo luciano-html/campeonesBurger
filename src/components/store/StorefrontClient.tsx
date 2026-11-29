@@ -128,23 +128,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     setCart((prev) => normalizeCartComboFries(prev.filter((item) => item.key !== key)));
   };
 
-  const handleRestoreItem = (restoredItem: CartItem, index: number) => {
-    setCart((prev) => {
-      const existing = prev.find((i) => i.key === restoredItem.key);
-      if (existing) {
-        return prev.map((i) =>
-          i.key === restoredItem.key
-            ? { ...i, quantity: i.quantity + restoredItem.quantity }
-            : i
-        );
-      }
-      const next = [...prev];
-      const safeIndex = Math.max(0, Math.min(next.length, index));
-      next.splice(safeIndex, 0, restoredItem);
-      return next;
-    });
-  };
-
   const handleOrderCreated = (order: Order) => {
     setCart([]);
     setCheckoutOpen(false);
@@ -767,7 +750,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         cart={cart}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
-        onRestoreItem={handleRestoreItem}
         settings={settings}
         onOrderCreated={handleOrderCreated}
       />

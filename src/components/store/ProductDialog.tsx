@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, Minus, Plus, Undo2, X } from "lucide-react";
+import { Check, Minus, Plus, X } from "lucide-react";
 import {
   doesProductIncludeFries,
   getCustomerChipLabel,
@@ -358,16 +358,6 @@ export function ProductDialog({
                       (tocá para quitar)
                     </span>
                   </p>
-                  {removedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setRemovedIds([])}
-                      className="inline-flex items-center gap-1 rounded-lg border border-gold/45 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold transition hover:bg-gold/20"
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      Deshacer quitas
-                    </button>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">

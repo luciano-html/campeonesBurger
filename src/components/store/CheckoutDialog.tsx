@@ -2,7 +2,6 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Copy, MapPin, Minus, Plus, Send, Store, Trash2, Truck, X } from "lucide-react";
-import { UndoBanner } from "@/components/UndoBanner";
 import {
   DEFAULT_DELIVERY_ZONES,
   doesProductIncludeFries,
@@ -34,7 +33,6 @@ interface CheckoutDialogProps {
   cart: CartItem[];
   onUpdateQty: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
-  onRestoreItem: (item: CartItem, index: number) => void;
   settings: StoreSettings;
   onOrderCreated: (order: Order) => void;
 }
@@ -47,7 +45,6 @@ export function CheckoutDialog({
   cart,
   onUpdateQty,
   onRemoveItem,
-  onRestoreItem,
   settings,
   onOrderCreated,
 }: CheckoutDialogProps) {
@@ -77,10 +74,6 @@ export function CheckoutDialog({
   const [copiedAlias, setCopiedAlias] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [removedSnapshot, setRemovedSnapshot] = useState<{
-    item: CartItem;
-    index: number;
-  } | null>(null);
 
   useEffect(() => {
     try {
@@ -160,14 +153,13 @@ export function CheckoutDialog({
   const changeAmount = hasCashInput && parsedCash > total ? parsedCash - total : 0;
   const isCashValid = paymentMethod !== "cash" || !hasCashInput || parsedCash >= total;
 
-  const handleDeleteWithUndo = (item: CartItem, index: number) => {
-    setRemovedSnapshot({ item, index });
+  const handleDeleteItem = (item: CartItem) => {
     onRemoveItem(item.key);
   };
 
-  const handleDecreaseQty = (item: CartItem, index: number) => {
+  const handleDecreaseQty = (item: CartItem) => {
     if (item.quantity <= 1) {
-      handleDeleteWithUndo(item, index);
+      handleDeleteItem(item);
     } else {
       onUpdateQty(item.key, -1);
     }
@@ -307,21 +299,6 @@ export function CheckoutDialog({
               </div>
             )}
 
-            <UndoBanner
-              message={
-                removedSnapshot
-                  ? `Quitaste "${removedSnapshot.item.product.name}" del pedido.`
-                  : null
-              }
-              onUndo={() => {
-                if (removedSnapshot) {
-                  onRestoreItem(removedSnapshot.item, removedSnapshot.index);
-                  setRemovedSnapshot(null);
-                }
-              }}
-              onDismiss={() => setRemovedSnapshot(null)}
-            />
-
             {/* Lista de ítems */}
             <div className="space-y-2.5">
               {cart.length === 0 ? (
@@ -383,7 +360,7 @@ export function CheckoutDialog({
                         <div className="flex items-center rounded-lg border border-navy-border bg-navy-surface">
                           <button
                             type="button"
-                            onClick={() => handleDecreaseQty(item, index)}
+                            onClick={() => handleDecreaseQty(item)}
                             aria-label={`Quitar una unidad de ${item.product.name}`}
                             className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                           >
@@ -404,7 +381,7 @@ export function CheckoutDialog({
 
                         <button
                           type="button"
-                          onClick={() => handleDeleteWithUndo(item, index)}
+                          onClick={() => handleDeleteItem(item)}
                           aria-label={`Eliminar ${item.product.name}`}
                           className="inline-flex items-center gap-1 text-xs font-medium text-celeste-soft transition hover:text-red-300"
                         >
