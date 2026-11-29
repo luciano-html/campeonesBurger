@@ -423,7 +423,7 @@ export function ProductDialog({
                     : "Sumá una bandeja de papas a precio promocional."}
                 </p>
 
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
                     onClick={() => setSelectedFriesId(null)}
@@ -449,15 +449,20 @@ export function ProductDialog({
                         key={fries.id}
                         type="button"
                         onClick={() => setSelectedFriesId(isSelected ? null : fries.id)}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                        className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
                           isSelected
                             ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
                             : "border-navy-border bg-navy-elevated/50 text-celeste-soft hover:border-celeste/45"
                         }`}
                       >
-                        <span className="min-w-0 truncate font-bold text-[#F8FAFC]">
-                          + Otra porción: {fries.name}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="block font-bold leading-snug text-[#F8FAFC]">
+                            + {fries.name}
+                          </span>
+                          <span className="block text-[11px] font-normal text-celeste-soft">
+                            Otra bandeja aparte
+                          </span>
+                        </div>
                         <span className="shrink-0 text-right tabular-nums">
                           {comboPapasDiscountPct > 0 && basePrice > comboPrice && (
                             <span className="mr-1.5 text-[11px] text-celeste-soft/75 line-through">

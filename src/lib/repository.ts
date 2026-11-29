@@ -63,8 +63,9 @@ export function normalizeDeliveryZones(raw?: DeliveryZone[] | null): DeliveryZon
 
   for (const item of raw) {
     if (!item || typeof item.name !== "string") continue;
-    const name = sanitizeText(item.name, 60);
-    if (!name) continue;
+    const rawName = sanitizeText(item.name, 60);
+    if (!rawName) continue;
+    const name = /^despu[eé]s\s+de\s+adelina$/i.test(rawName) ? "Adelina" : rawName;
     const rawId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : slugifyName(name);
     const id = seen.has(rawId) ? `${rawId}-${cleaned.length + 1}` : rawId;
     seen.add(id);

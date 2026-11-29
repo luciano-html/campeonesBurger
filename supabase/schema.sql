@@ -209,7 +209,7 @@ values (
   1,
   true,
   1500,
-  '[{"id":"centro","name":"Centro","price":1500},{"id":"despues-sarmiento","name":"Después de Sarmiento","price":2000},{"id":"despues-adelina","name":"Después de Adelina","price":2000},{"id":"sauce-zona-mate","name":"Sauce (zona Mate)","price":6000},{"id":"country","name":"Country","price":7500}]'::jsonb,
+  '[{"id":"centro","name":"Centro","price":1500},{"id":"despues-sarmiento","name":"Después de Sarmiento","price":2000},{"id":"adelina","name":"Adelina","price":2000},{"id":"sauce-zona-mate","name":"Sauce (zona Mate)","price":6000},{"id":"country","name":"Country","price":7500}]'::jsonb,
   '5493424365236',
   'campeones.burger',
   'Santo Tomé — Consultar dirección por WSP',

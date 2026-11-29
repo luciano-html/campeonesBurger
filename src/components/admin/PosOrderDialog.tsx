@@ -99,13 +99,17 @@ export function PosOrderDialog({
     if (open) {
       if (!wasOpenRef.current) {
         wasOpenRef.current = true;
-        setErrorMsg(null);
+        resetPos();
       }
       if (!dialog.open) dialog.showModal();
     } else {
-      wasOpenRef.current = false;
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        resetPos();
+      }
       if (dialog.open) dialog.close();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
@@ -273,6 +277,11 @@ export function PosOrderDialog({
     setRemovedPosSnapshot(null);
   };
 
+  const handleClose = () => {
+    resetPos();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) {
@@ -342,7 +351,7 @@ export function PosOrderDialog({
       ref={dialogRef}
       {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
-      onClose={onClose}
+      onClose={handleClose}
       className="m-auto w-full max-w-5xl rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[92dvh] flex-col">
@@ -357,7 +366,7 @@ export function PosOrderDialog({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Cerrar carga rápida"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-navy-border bg-[#071426] text-[#F8FAFC] hover:border-celeste"
           >
@@ -621,7 +630,7 @@ export function PosOrderDialog({
                                 : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
                             }`}
                           >
-                            <span className="truncate font-bold text-[#F8FAFC]">{zone.name}</span>
+                            <span className="min-w-0 font-bold leading-snug text-[#F8FAFC]">{zone.name}</span>
                             <span className="shrink-0 font-extrabold text-gold tabular-nums">
                               {formatARS(zone.price)}
                             </span>
@@ -774,7 +783,7 @@ export function PosOrderDialog({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={handleClose}
                   className="rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-xs font-bold text-celeste-soft hover:text-[#F8FAFC]"
                 >
                   Cancelar

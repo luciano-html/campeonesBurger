@@ -22,16 +22,7 @@ function TicketReceiptContent({
   showTotals: boolean;
 }) {
   const totalPatties = getOrderTotalPatties(order);
-
-  const totalFries = order.items.reduce((sum, item) => {
-    if (item.combo_items?.length) {
-      const comboFries = item.combo_items
-        .filter((sub) => sub.category === "papas")
-        .reduce((acc, sub) => acc + Math.max(1, sub.quantity), 0);
-      return sum + comboFries * item.quantity;
-    }
-    return item.category === "papas" ? sum + item.quantity : sum;
-  }, 0);
+  const shouldShowFooter = showTotals && totalPatties > 0;
 
   return (
     <div className="mx-auto w-full max-w-[302px] border border-slate-300 bg-white p-4 font-mono text-xs text-black shadow-md print:max-w-none print:border-none print:p-0 print:shadow-none">
@@ -77,7 +68,7 @@ function TicketReceiptContent({
       {/* Detalle limpio de hamburguesas / platos y modificaciones */}
       <div
         className={`space-y-3 py-3 ${
-          showTotals ? "border-b-2 border-dashed border-black" : ""
+          shouldShowFooter ? "border-b-2 border-dashed border-black" : ""
         }`}
       >
         {order.items.map((item, idx) => {
@@ -118,19 +109,13 @@ function TicketReceiptContent({
         })}
       </div>
 
-      {/* Pie opcional con total de medallones en plancha y papas */}
-      {showTotals && (
+      {/* Pie opcional con total de medallones en plancha */}
+      {shouldShowFooter && (
         <div className="pt-2.5 text-xs font-extrabold uppercase tabular-nums">
           <div className="flex justify-between">
             <span>TOTAL MEDALLONES PLANCHA:</span>
             <span>{totalPatties}</span>
           </div>
-          {totalFries > 0 && (
-            <div className="mt-1 flex justify-between">
-              <span>BANDEJAS DE PAPAS:</span>
-              <span>{totalFries}</span>
-            </div>
-          )}
         </div>
       )}
     </div>

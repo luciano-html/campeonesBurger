@@ -565,7 +565,7 @@ export function EditOrderDialog({
                                   : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
                               }`}
                             >
-                              <span className="truncate font-bold text-[#F8FAFC]">{zone.name}</span>
+                              <span className="min-w-0 font-bold leading-snug text-[#F8FAFC]">{zone.name}</span>
                               <span className="shrink-0 font-extrabold text-gold tabular-nums">
                                 {formatARS(zone.price)}
                               </span>
