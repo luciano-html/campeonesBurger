@@ -1,10 +1,23 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Copy, MapPin, Minus, Plus, Send, Store, Trash2, Truck, X } from "lucide-react";
+import { UndoBanner } from "@/components/UndoBanner";
+import {
+  DEFAULT_DELIVERY_ZONES,
+  doesProductIncludeFries,
+  mergeRemovedIntoComment,
+} from "@/lib/burger-modules";
 import { resolveComboComponents } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
-import type { FulfillmentType, Order, PaymentMethod, Product, ProductVariant, StoreSettings } from "@/types/domain";
+import type {
+  FulfillmentType,
+  Order,
+  PaymentMethod,
+  Product,
+  ProductVariant,
+  StoreSettings,
+} from "@/types/domain";
 
 export interface CartItem {
   key: string;
@@ -12,6 +25,7 @@ export interface CartItem {
   variant: ProductVariant;
   quantity: number;
   comment: string;
+  removedIngredients?: string[];
 }
 
 interface CheckoutDialogProps {
@@ -20,6 +34,7 @@ interface CheckoutDialogProps {
   cart: CartItem[];
   onUpdateQty: (key: string, delta: number) => void;
   onRemoveItem: (key: string) => void;
+  onRestoreItem: (item: CartItem, index: number) => void;
   settings: StoreSettings;
   onOrderCreated: (order: Order) => void;
 }
@@ -32,6 +47,7 @@ export function CheckoutDialog({
   cart,
   onUpdateQty,
   onRemoveItem,
+  onRestoreItem,
   settings,
   onOrderCreated,
 }: CheckoutDialogProps) {
@@ -44,7 +60,14 @@ export function CheckoutDialog({
   const notesId = useId();
   const cashId = useId();
 
+  const zones = useMemo(
+    () =>
+      settings.delivery_zones?.length ? settings.delivery_zones : DEFAULT_DELIVERY_ZONES,
+    [settings.delivery_zones]
+  );
+
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("delivery");
+  const [selectedZoneId, setSelectedZoneId] = useState<string>(zones[0]?.id ?? "centro");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("transfer");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -54,6 +77,10 @@ export function CheckoutDialog({
   const [copiedAlias, setCopiedAlias] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [removedSnapshot, setRemovedSnapshot] = useState<{
+    item: CartItem;
+    index: number;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -63,15 +90,23 @@ export function CheckoutDialog({
           customerName?: string;
           customerPhone?: string;
           address?: string;
+          deliveryZoneId?: string;
         };
         if (parsed.customerName) setCustomerName(parsed.customerName);
         if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
         if (parsed.address) setAddress(parsed.address);
+        if (parsed.deliveryZoneId) setSelectedZoneId(parsed.deliveryZoneId);
       }
     } catch {
       // Ignora error de storage
     }
   }, []);
+
+  useEffect(() => {
+    if (!zones.some((z) => z.id === selectedZoneId) && zones[0]) {
+      setSelectedZoneId(zones[0].id);
+    }
+  }, [zones, selectedZoneId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -110,13 +145,33 @@ export function CheckoutDialog({
     return () => dialog.removeEventListener("click", handleBackdropClick);
   }, []);
 
+  const selectedZone = useMemo(
+    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
+    [zones, selectedZoneId]
+  );
+
   const subtotal = cart.reduce((acc, item) => acc + item.variant.price * item.quantity, 0);
-  const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;
+  const deliveryFee =
+    fulfillmentType === "delivery" ? selectedZone?.price ?? settings.delivery_fee : 0;
   const total = subtotal + deliveryFee;
 
+  const hasCashInput = cashTendered.trim() !== "";
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
-  const changeAmount = parsedCash > total ? parsedCash - total : 0;
-  const isCashValid = paymentMethod !== "cash" || parsedCash >= total;
+  const changeAmount = hasCashInput && parsedCash > total ? parsedCash - total : 0;
+  const isCashValid = paymentMethod !== "cash" || !hasCashInput || parsedCash >= total;
+
+  const handleDeleteWithUndo = (item: CartItem, index: number) => {
+    setRemovedSnapshot({ item, index });
+    onRemoveItem(item.key);
+  };
+
+  const handleDecreaseQty = (item: CartItem, index: number) => {
+    if (item.quantity <= 1) {
+      handleDeleteWithUndo(item, index);
+    } else {
+      onUpdateQty(item.key, -1);
+    }
+  };
 
   const handleCopyAlias = async () => {
     try {
@@ -159,8 +214,10 @@ export function CheckoutDialog({
       setErrorMsg("Agregá al menos un producto al pedido.");
       return;
     }
-    if (paymentMethod === "cash" && parsedCash < total) {
-      setErrorMsg(`El monto en efectivo debe ser mayor o igual al total (${formatARS(total)}).`);
+    if (paymentMethod === "cash" && hasCashInput && parsedCash < total) {
+      setErrorMsg(
+        `Si indicás un monto en efectivo, debe ser mayor o igual al total (${formatARS(total)}), o dejalo vacío.`
+      );
       return;
     }
 
@@ -174,6 +231,7 @@ export function CheckoutDialog({
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           address: address.trim(),
+          deliveryZoneId: selectedZone?.id,
         })
       );
     } catch {
@@ -188,15 +246,18 @@ export function CheckoutDialog({
           customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
           fulfillment_type: fulfillmentType,
+          delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
           payment_method: paymentMethod,
-          cash_tendered: paymentMethod === "cash" && parsedCash > 0 ? parsedCash : null,
+          cash_tendered:
+            paymentMethod === "cash" && hasCashInput && parsedCash > 0 ? parsedCash : null,
           items: cart.map((item) => ({
             productId: item.product.id,
             variantId: item.variant.id,
             quantity: item.quantity,
             comment: item.comment,
+            removed_ingredients: item.removedIngredients ?? null,
           })),
         }),
       });
@@ -241,9 +302,25 @@ export function CheckoutDialog({
           <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
             {!settings.is_open && (
               <div className="rounded-xl border border-red-400/50 bg-red-950/50 p-3 text-sm text-red-100">
-                El local está cerrado en este momento: {settings.closed_message || settings.schedule_label}
+                El local está cerrado en este momento:{" "}
+                {settings.closed_message || settings.schedule_label}
               </div>
             )}
+
+            <UndoBanner
+              message={
+                removedSnapshot
+                  ? `Quitaste "${removedSnapshot.item.product.name}" del pedido.`
+                  : null
+              }
+              onUndo={() => {
+                if (removedSnapshot) {
+                  onRestoreItem(removedSnapshot.item, removedSnapshot.index);
+                  setRemovedSnapshot(null);
+                }
+              }}
+              onDismiss={() => setRemovedSnapshot(null)}
+            />
 
             {/* Lista de ítems */}
             <div className="space-y-2.5">
@@ -252,80 +329,97 @@ export function CheckoutDialog({
                   Todavía no agregaste productos.
                 </p>
               ) : (
-                cart.map((item) => (
-                  <div
-                    key={item.key}
-                    className="rounded-xl border border-navy-border bg-navy-deep/70 p-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="font-bold text-[#F8FAFC]">
-                          {item.product.name}{" "}
-                          <span className="text-xs font-semibold text-celeste">
-                            ({item.variant.label})
-                          </span>
-                        </p>
-                        {item.product.combo_items?.length ? (
-                          <ul className="mt-1 space-y-0.5 text-xs text-celeste-soft tabular-nums">
-                            {resolveComboComponents(item.product.combo_items).map((sub, idx) => (
-                              <li key={`${sub.productId}-${sub.variantId}-${idx}`}>
-                                · {sub.quantity * item.quantity}x {sub.name}
-                                {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                        {item.comment && (
-                          <p className="mt-1 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs text-gold">
-                            Comentario: {item.comment}
+                cart.map((item, index) => {
+                  const fullNote = mergeRemovedIntoComment(
+                    item.removedIngredients,
+                    item.comment
+                  );
+                  const itemIncludesFries = doesProductIncludeFries(
+                    item.product,
+                    settings.categories
+                  );
+                  const isExtraFries = item.variant.id === "combo-papas";
+
+                  return (
+                    <div
+                      key={item.key}
+                      className="rounded-xl border border-navy-border bg-navy-deep/70 p-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-[#F8FAFC]">
+                            {item.product.name}{" "}
+                            <span className="text-xs font-semibold text-celeste">
+                              ({isExtraFries ? `Bandeja extra · ${item.variant.label}` : item.variant.label})
+                            </span>
                           </p>
-                        )}
-                      </div>
-                      <p className="shrink-0 text-sm font-extrabold text-gold tabular-nums">
-                        {formatARS(item.variant.price * item.quantity)}
-                      </p>
-                    </div>
-
-                    <div className="mt-2.5 flex items-center justify-between">
-                      <div className="flex items-center rounded-lg border border-navy-border bg-navy-surface">
-                        <button
-                          type="button"
-                          onClick={() => onUpdateQty(item.key, -1)}
-                          aria-label={`Quitar una unidad de ${item.product.name}`}
-                          className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-7 text-center text-xs font-bold tabular-nums">
-                          {item.quantity}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onUpdateQty(item.key, 1)}
-                          aria-label={`Sumar una unidad de ${item.product.name}`}
-                          className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
+                          {itemIncludesFries && (
+                            <p className="mt-0.5 text-[11px] font-semibold text-emerald-300">
+                              Incluye porción de papas
+                            </p>
+                          )}
+                          {item.product.combo_items?.length ? (
+                            <ul className="mt-1 space-y-0.5 text-xs text-celeste-soft tabular-nums">
+                              {resolveComboComponents(item.product.combo_items).map((sub, idx) => (
+                                <li key={`${sub.productId}-${sub.variantId}-${idx}`}>
+                                  · {sub.quantity * item.quantity}x {sub.name}
+                                  {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                          {fullNote && (
+                            <p className="mt-1 rounded-lg border border-gold/30 bg-gold/10 px-2.5 py-1 text-xs text-gold">
+                              Nota: {fullNote}
+                            </p>
+                          )}
+                        </div>
+                        <p className="shrink-0 text-sm font-extrabold text-gold tabular-nums">
+                          {formatARS(item.variant.price * item.quantity)}
+                        </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => onRemoveItem(item.key)}
-                        aria-label={`Eliminar ${item.product.name}`}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-celeste-soft transition hover:text-red-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Quitar
-                      </button>
+                      <div className="mt-2.5 flex items-center justify-between">
+                        <div className="flex items-center rounded-lg border border-navy-border bg-navy-surface">
+                          <button
+                            type="button"
+                            onClick={() => handleDecreaseQty(item, index)}
+                            aria-label={`Quitar una unidad de ${item.product.name}`}
+                            className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-7 text-center text-xs font-bold tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateQty(item.key, 1)}
+                            aria-label={`Sumar una unidad de ${item.product.name}`}
+                            className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteWithUndo(item, index)}
+                          aria-label={`Eliminar ${item.product.name}`}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-celeste-soft transition hover:text-red-300"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Quitar
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
-            {/* Modalidad */}
-            <div className="space-y-2">
+            {/* Modalidad y Zonas de Envío */}
+            <div className="space-y-2.5">
               <span className="block text-sm font-bold text-[#F8FAFC]">¿Cómo lo recibís?</span>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -338,7 +432,7 @@ export function CheckoutDialog({
                   }`}
                 >
                   <Truck className="h-4 w-4 text-celeste" />
-                  <span>Delivery ({formatARS(settings.delivery_fee)})</span>
+                  <span>Envío a domicilio</span>
                 </button>
                 <button
                   type="button"
@@ -353,7 +447,38 @@ export function CheckoutDialog({
                   <span>Retiro en local</span>
                 </button>
               </div>
-              {fulfillmentType === "pickup" && (
+
+              {fulfillmentType === "delivery" ? (
+                <fieldset className="space-y-2 rounded-xl border border-navy-border bg-navy-deep/65 p-3">
+                  <legend className="px-1 text-xs font-bold text-celeste">
+                    Elegí tu zona de envío
+                  </legend>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    {zones.map((zone) => {
+                      const isSelected = selectedZone?.id === zone.id;
+                      return (
+                        <button
+                          key={zone.id}
+                          type="button"
+                          onClick={() => setSelectedZoneId(zone.id)}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
+                            isSelected
+                              ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                              : "border-navy-border bg-navy-surface/70 text-celeste-soft hover:border-celeste/45"
+                          }`}
+                        >
+                          <span className="min-w-0 font-bold leading-snug text-[#F8FAFC]">
+                            {zone.name}
+                          </span>
+                          <span className="shrink-0 font-extrabold text-gold tabular-nums">
+                            {formatARS(zone.price)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ) : (
                 <p className="flex items-center gap-1.5 rounded-lg border border-navy-border bg-navy-deep/70 px-3 py-2 text-xs text-celeste-soft">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
                   {settings.pickup_address}
@@ -361,7 +486,7 @@ export function CheckoutDialog({
               )}
             </div>
 
-            {/* Datos de contacto y entrega (autofill-address-form) */}
+            {/* Datos de contacto y entrega */}
             <div className="space-y-3">
               <div>
                 <label htmlFor={nameId} className="mb-1 block text-xs font-bold text-celeste-soft">
@@ -409,7 +534,7 @@ export function CheckoutDialog({
                       htmlFor={addressId}
                       className="mb-1 block text-xs font-bold text-celeste-soft"
                     >
-                      Dirección en Santo Tomé
+                      Dirección exacta
                     </label>
                     <textarea
                       id={addressId}
@@ -509,27 +634,26 @@ export function CheckoutDialog({
                     htmlFor={cashId}
                     className="mb-1 block text-xs font-bold text-celeste-soft"
                   >
-                    ¿Con cuánto pagás? (obligatorio · mínimo {formatARS(total)})
+                    ¿Con cuánto pagás? (opcional — calcula tu vuelto)
                   </label>
                   <input
                     id={cashId}
                     type="text"
                     inputMode="numeric"
                     enterKeyHint="done"
-                    required
                     value={cashTendered}
                     onChange={(e) => setCashTendered(e.target.value)}
                     onKeyDown={handleFieldKeyDown}
-                    placeholder={`Ej: ${total}`}
+                    placeholder={`Opcional (ej: ${total})`}
                     className="w-full rounded-xl border border-navy-border bg-navy-deep px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none tabular-nums"
                   />
-                  {cashTendered.trim() === "" ? (
-                    <p className="mt-1 text-xs text-celeste-soft tabular-nums">
-                      Ingresá con cuánto abonás ({formatARS(total)} si pagás justo).
+                  {!hasCashInput ? (
+                    <p className="mt-1 text-xs text-celeste-soft">
+                      Opcional: dejalo vacío o ingresá el monto para ver tu vuelto.
                     </p>
                   ) : parsedCash < total ? (
                     <p className="mt-1 text-xs font-semibold text-red-300 tabular-nums">
-                      El monto debe ser mayor o igual al total ({formatARS(total)}).
+                      Si ingresás un monto, debe ser mayor o igual al total ({formatARS(total)}).
                     </p>
                   ) : changeAmount > 0 ? (
                     <p className="mt-1 text-xs font-semibold text-emerald-300 tabular-nums">
@@ -559,7 +683,7 @@ export function CheckoutDialog({
               </div>
               {fulfillmentType === "delivery" && (
                 <div className="flex justify-between">
-                  <span>Envío Santo Tomé</span>
+                  <span>Envío ({selectedZone?.name ?? "Zona"})</span>
                   <span>{formatARS(deliveryFee)}</span>
                 </div>
               )}

@@ -10,6 +10,12 @@ export interface CategoryConfig {
   sort_order: number;
 }
 
+export interface DeliveryZone {
+  id: string;
+  name: string;
+  price: number;
+}
+
 export interface ProductVariant {
   id: string;
   label: string;
@@ -34,6 +40,15 @@ export interface ProductSupplyItem {
   quantity: number;
 }
 
+export interface ProductIngredientModule {
+  id: string;
+  name: string;
+  quantity: number;
+  scaleWithPatties?: boolean;
+  isCheddarSlices?: boolean;
+  removableByCustomer?: boolean;
+}
+
 export interface Product {
   id: string;
   slug: string;
@@ -43,6 +58,8 @@ export interface Product {
   description: string;
   image_url: string;
   variants: ProductVariant[];
+  includes_fries?: boolean | null;
+  ingredients?: ProductIngredientModule[] | null;
   combo_items?: ComboComponentItem[] | null;
   trays_per_unit?: number | null;
   extra_supplies?: ProductSupplyItem[] | null;
@@ -54,6 +71,7 @@ export interface StoreSettings {
   id: number;
   is_open: boolean;
   delivery_fee: number;
+  delivery_zones: DeliveryZone[];
   whatsapp_number: string;
   transfer_alias: string;
   pickup_address: string;
@@ -81,6 +99,7 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   comment: string;
+  removed_ingredients?: string[] | null;
   combo_items?: ComboComponentItem[] | null;
 }
 
@@ -91,6 +110,8 @@ export interface Order {
   customer_name: string;
   customer_phone: string;
   fulfillment_type: FulfillmentType;
+  delivery_zone_id?: string | null;
+  delivery_zone_name?: string | null;
   address: string | null;
   address_notes: string | null;
   payment_method: PaymentMethod;
@@ -120,6 +141,8 @@ export interface CashClosureOrderDetail {
   customer_phone?: string;
   payment_method: PaymentMethod;
   fulfillment_type: FulfillmentType;
+  delivery_zone_id?: string | null;
+  delivery_zone_name?: string | null;
   address?: string | null;
   address_notes?: string | null;
   subtotal?: number;
@@ -138,6 +161,7 @@ export interface CashClosureSupplyEntry {
 export interface CashClosureSuppliesSummary {
   total_patties: number;
   breads: CashClosureSupplyEntry[];
+  total_cheddar_slices?: number;
   total_trays: number;
   extras: CashClosureSupplyEntry[];
 }

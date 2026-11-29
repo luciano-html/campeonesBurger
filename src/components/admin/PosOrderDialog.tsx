@@ -2,6 +2,8 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Search, Store, Trash2, Truck, X } from "lucide-react";
+import { UndoBanner } from "@/components/UndoBanner";
+import { DEFAULT_DELIVERY_ZONES } from "@/lib/burger-modules";
 import { formatComboSummary } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import type {
@@ -61,10 +63,17 @@ export function PosOrderDialog({
   const notesId = useId();
   const cashId = useId();
 
+  const zones = useMemo(
+    () =>
+      settings.delivery_zones?.length ? settings.delivery_zones : DEFAULT_DELIVERY_ZONES,
+    [settings.delivery_zones]
+  );
+
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<PosCartItem[]>([]);
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("pickup");
+  const [selectedZoneId, setSelectedZoneId] = useState<string>(zones[0]?.id ?? "centro");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -73,6 +82,16 @@ export function PosOrderDialog({
   const [cashTendered, setCashTendered] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [removedPosSnapshot, setRemovedPosSnapshot] = useState<{
+    item: PosCartItem;
+    index: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!zones.some((z) => z.id === selectedZoneId) && zones[0]) {
+      setSelectedZoneId(zones[0].id);
+    }
+  }, [zones, selectedZoneId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -132,11 +151,20 @@ export function PosOrderDialog({
     [products]
   );
 
+  const selectedZone = useMemo(
+    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
+    [zones, selectedZoneId]
+  );
+
   const addOne = (product: Product, variant: ProductVariant) => {
     setErrorMsg(null);
     setCart((prev) => {
       const existing = prev.find(
-        (item) => item.product.id === product.id && item.variant.id === variant.id && !item.showComment && !item.comment
+        (item) =>
+          item.product.id === product.id &&
+          item.variant.id === variant.id &&
+          !item.showComment &&
+          !item.comment
       );
       if (existing) {
         return prev.map((item) =>
@@ -160,12 +188,31 @@ export function PosOrderDialog({
     });
   };
 
-  const updateQty = (key: string, delta: number) => {
+  const removeItemWithUndo = (item: PosCartItem, index: number) => {
+    setRemovedPosSnapshot({ item, index });
+    setCart((prev) => prev.filter((i) => i.key !== item.key));
+  };
+
+  const updateQty = (item: PosCartItem, index: number, delta: number) => {
+    if (delta < 0 && item.quantity + delta <= 0) {
+      removeItemWithUndo(item, index);
+      return;
+    }
     setCart((prev) =>
-      prev
-        .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
-        .filter((item) => item.quantity > 0)
+      prev.map((i) => (i.key === item.key ? { ...i, quantity: i.quantity + delta } : i))
     );
+  };
+
+  const restoreRemovedPosItem = () => {
+    if (!removedPosSnapshot) return;
+    const { item, index } = removedPosSnapshot;
+    setCart((prev) => {
+      const next = [...prev];
+      const safeIndex = Math.max(0, Math.min(next.length, index));
+      next.splice(safeIndex, 0, item);
+      return next;
+    });
+    setRemovedPosSnapshot(null);
   };
 
   const toggleComment = (key: string) => {
@@ -183,7 +230,8 @@ export function PosOrderDialog({
   };
 
   const subtotal = cart.reduce((sum, item) => sum + item.variant.price * item.quantity, 0);
-  const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;
+  const deliveryFee =
+    fulfillmentType === "delivery" ? selectedZone?.price ?? settings.delivery_fee : 0;
   const total = subtotal + deliveryFee;
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
   const changeAmount = parsedCash > total ? parsedCash - total : 0;
@@ -214,6 +262,7 @@ export function PosOrderDialog({
     setQuery("");
     setCategoryFilter("all");
     setFulfillmentType("pickup");
+    setSelectedZoneId(zones[0]?.id ?? "centro");
     setPaymentMethod("cash");
     setCustomerName("");
     setCustomerPhone("");
@@ -221,12 +270,17 @@ export function PosOrderDialog({
     setAddressNotes("");
     setCashTendered("");
     setErrorMsg(null);
+    setRemovedPosSnapshot(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0) {
       setErrorMsg("Agregá al menos un producto al pedido.");
+      return;
+    }
+    if (!customerName.trim()) {
+      setErrorMsg("El nombre del cliente es obligatorio en las ventas del local.");
       return;
     }
     if (fulfillmentType === "delivery" && !address.trim()) {
@@ -246,9 +300,10 @@ export function PosOrderDialog({
         },
         body: JSON.stringify({
           source: "pos",
-          customer_name: customerName.trim() || "Mostrador",
+          customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
           fulfillment_type: fulfillmentType,
+          delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
           payment_method: paymentMethod,
@@ -377,9 +432,7 @@ export function PosOrderDialog({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#071426] px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold text-[#F8FAFC]">
-                        {product.name}
-                      </p>
+                      <p className="text-xs font-extrabold text-[#F8FAFC]">{product.name}</p>
                       <p className="text-[11px] text-celeste-soft">
                         {categoriesMap.get(product.category) ?? product.category}
                       </p>
@@ -416,17 +469,28 @@ export function PosOrderDialog({
           <div className="flex flex-col justify-between p-4 lg:overflow-y-auto">
             <div className="space-y-3.5">
               {/* Ítems cargados */}
-              <div>
-                <p className="mb-1.5 text-xs font-bold text-celeste-soft">
+              <div className="space-y-2">
+                <p className="text-xs font-bold text-celeste-soft tabular-nums">
                   Ítems del pedido ({cart.reduce((s, i) => s + i.quantity, 0)})
                 </p>
+
+                <UndoBanner
+                  message={
+                    removedPosSnapshot
+                      ? `Quitaste "${removedPosSnapshot.item.product.name}".`
+                      : null
+                  }
+                  onUndo={restoreRemovedPosItem}
+                  onDismiss={() => setRemovedPosSnapshot(null)}
+                />
+
                 {cart.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-navy-border bg-[#071426]/60 p-3 text-center text-xs text-celeste-soft">
                     Tocá cualquier plato a la izquierda para sumarlo.
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {cart.map((item) => (
+                    {cart.map((item, idx) => (
                       <div
                         key={item.key}
                         className="rounded-xl border border-navy-border bg-[#071426] p-2.5"
@@ -465,7 +529,7 @@ export function PosOrderDialog({
                             <div className="flex items-center rounded-lg border border-navy-border bg-[#0E213B]">
                               <button
                                 type="button"
-                                onClick={() => updateQty(item.key, -1)}
+                                onClick={() => updateQty(item, idx, -1)}
                                 aria-label={`Restar ${item.product.name}`}
                                 className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                               >
@@ -476,7 +540,7 @@ export function PosOrderDialog({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => updateQty(item.key, 1)}
+                                onClick={() => updateQty(item, idx, 1)}
                                 aria-label={`Sumar ${item.product.name}`}
                                 className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                               >
@@ -485,7 +549,7 @@ export function PosOrderDialog({
                             </div>
                             <button
                               type="button"
-                              onClick={() => updateQty(item.key, -item.quantity)}
+                              onClick={() => removeItemWithUndo(item, idx)}
                               aria-label={`Quitar ${item.product.name}`}
                               className="p-1 text-celeste-soft hover:text-red-300"
                             >
@@ -511,48 +575,79 @@ export function PosOrderDialog({
                 )}
               </div>
 
-              {/* Modalidad */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFulfillmentType("pickup")}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                    fulfillmentType === "pickup"
-                      ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
-                      : "border-navy-border bg-[#071426] text-celeste-soft"
-                  }`}
-                >
-                  <Store className="h-3.5 w-3.5 text-celeste" />
-                  Mostrador / Retiro
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFulfillmentType("delivery")}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
-                    fulfillmentType === "delivery"
-                      ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
-                      : "border-navy-border bg-[#071426] text-celeste-soft"
-                  }`}
-                >
-                  <Truck className="h-3.5 w-3.5 text-celeste" />
-                  Delivery (+{formatARS(settings.delivery_fee)})
-                </button>
+              {/* Modalidad y Zonas */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFulfillmentType("pickup")}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      fulfillmentType === "pickup"
+                        ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                        : "border-navy-border bg-[#071426] text-celeste-soft"
+                    }`}
+                  >
+                    <Store className="h-3.5 w-3.5 text-celeste" />
+                    Mostrador / Retiro
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFulfillmentType("delivery")}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                      fulfillmentType === "delivery"
+                        ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                        : "border-navy-border bg-[#071426] text-celeste-soft"
+                    }`}
+                  >
+                    <Truck className="h-3.5 w-3.5 text-celeste" />
+                    Delivery (+{formatARS(selectedZone?.price ?? settings.delivery_fee)})
+                  </button>
+                </div>
+
+                {fulfillmentType === "delivery" && (
+                  <div className="rounded-xl border border-navy-border bg-[#071426] p-2.5">
+                    <p className="mb-1.5 text-[11px] font-bold text-celeste">Zona de envío</p>
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      {zones.map((zone) => {
+                        const selected = selectedZone?.id === zone.id;
+                        return (
+                          <button
+                            key={zone.id}
+                            type="button"
+                            onClick={() => setSelectedZoneId(zone.id)}
+                            className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition ${
+                              selected
+                                ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                                : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
+                            }`}
+                          >
+                            <span className="truncate font-bold text-[#F8FAFC]">{zone.name}</span>
+                            <span className="shrink-0 font-extrabold text-gold tabular-nums">
+                              {formatARS(zone.price)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Cliente */}
+              {/* Cliente (Nombre obligatorio) */}
               <div className="grid gap-2 sm:grid-cols-2">
                 <div>
                   <label htmlFor={nameId} className="mb-1 block text-[11px] font-bold text-celeste-soft">
-                    Nombre / Ref.
+                    Nombre del cliente <span className="text-gold">*</span>
                   </label>
                   <input
                     id={nameId}
                     type="text"
                     enterKeyHint="next"
+                    required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     onKeyDown={handleFieldKeyDown}
-                    placeholder="Mostrador"
+                    placeholder="Ej: Claudio (obligatorio)"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                   />
                 </div>
@@ -578,7 +673,7 @@ export function PosOrderDialog({
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
                     <label htmlFor={addrId} className="mb-1 block text-[11px] font-bold text-celeste-soft">
-                      Dirección en Santo Tomé
+                      Dirección de entrega <span className="text-gold">*</span>
                     </label>
                     <input
                       id={addrId}
@@ -686,7 +781,7 @@ export function PosOrderDialog({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || cart.length === 0}
+                  disabled={submitting || cart.length === 0 || !customerName.trim()}
                   className="flex-1 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep hover:bg-gold-hover disabled:opacity-50 tabular-nums"
                 >
                   {submitting ? "Cargando..." : `Cargar pedido · ${formatARS(total)}`}

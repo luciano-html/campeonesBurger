@@ -41,7 +41,7 @@ function formatDateKeyAR(dateKey: string): string {
   return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
-function SuppliesBadgeStrip({ summary }: { summary: CashClosureSuppliesSummary }) {
+export function SuppliesBadgeStrip({ summary }: { summary: CashClosureSuppliesSummary }) {
   return (
     <div className="flex flex-wrap gap-2 text-xs tabular-nums">
       <div className="rounded-lg border border-celeste/35 bg-[#0E213B] px-3 py-1.5">
@@ -54,16 +54,12 @@ function SuppliesBadgeStrip({ summary }: { summary: CashClosureSuppliesSummary }
           <strong className="font-mono font-extrabold text-[#F8FAFC]">{b.quantity}</strong>
         </div>
       ))}
-      <div className="rounded-lg border border-navy-border bg-[#0E213B] px-3 py-1.5">
-        <span className="text-celeste-soft">Bandejas: </span>
-        <strong className="font-mono font-extrabold text-[#F8FAFC]">{summary.total_trays}</strong>
+      <div className="rounded-lg border border-gold/35 bg-[#0E213B] px-3 py-1.5">
+        <span className="text-celeste-soft">Fetas de cheddar: </span>
+        <strong className="font-mono font-extrabold text-gold">
+          {summary.total_cheddar_slices ?? 0}
+        </strong>
       </div>
-      {summary.extras.map((ex) => (
-        <div key={ex.name} className="rounded-lg border border-navy-border bg-[#0E213B] px-3 py-1.5">
-          <span className="text-celeste-soft">{ex.name}: </span>
-          <strong className="font-mono font-extrabold text-[#F8FAFC]">{ex.quantity}</strong>
-        </div>
-      ))}
     </div>
   );
 }
@@ -110,7 +106,12 @@ export function EarningsPanel({
   }, [closures, selectedDate]);
 
   const getClosureSupplies = (closure: CashClosure): CashClosureSuppliesSummary => {
-    if (closure.supplies_summary) return closure.supplies_summary;
+    if (
+      closure.supplies_summary &&
+      typeof closure.supplies_summary.total_cheddar_slices === "number"
+    ) {
+      return closure.supplies_summary;
+    }
     return calculateSuppliesSummary(closure.orders_detail, products);
   };
 
@@ -118,7 +119,7 @@ export function EarningsPanel({
     () =>
       mergeSuppliesSummaries(
         visibleClosures.map((c) =>
-          c.supplies_summary
+          c.supplies_summary && typeof c.supplies_summary.total_cheddar_slices === "number"
             ? c.supplies_summary
             : calculateSuppliesSummary(c.orders_detail, products)
         )
@@ -141,6 +142,8 @@ export function EarningsPanel({
       customer_name: ord.customer_name,
       customer_phone: ord.customer_phone ?? "",
       fulfillment_type: ord.fulfillment_type,
+      delivery_zone_id: ord.delivery_zone_id ?? null,
+      delivery_zone_name: ord.delivery_zone_name ?? null,
       address: ord.address ?? null,
       address_notes: ord.address_notes ?? null,
       payment_method: ord.payment_method,
@@ -177,7 +180,7 @@ export function EarningsPanel({
             type="button"
             disabled={openDeliveredOrders.length === 0}
             onClick={onRequestCloseCash}
-            className="rounded-lg bg-gold px-4 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:opacity-45"
+            className="rounded-lg bg-gold px-4 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:opacity-45 tabular-nums"
           >
             Cerrar caja ({formatARS(openTotal)})
           </button>
@@ -217,7 +220,7 @@ export function EarningsPanel({
           <div>
             <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#F8FAFC]">
               <TrendingUp className="h-5 w-5 text-celeste" />
-              Ganancias por fecha e insumos consumidos
+              Ganancias por fecha e insumos vendidos
             </h2>
             <p className="mt-0.5 text-xs text-celeste-soft tabular-nums">
               Total en historial mostrado: {formatARS(filteredTotal)} ({visibleClosures.length}{" "}
@@ -247,7 +250,8 @@ export function EarningsPanel({
           <div className="mt-4 rounded-xl border border-celeste/35 bg-[#071426] p-3.5">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-celeste">
               <Package className="h-3.5 w-3.5" />
-              Total de insumos en {selectedDate === "all" ? "todo el historial" : formatDateKeyAR(selectedDate)}
+              Total de panes, medallones y cheddar en{" "}
+              {selectedDate === "all" ? "todo el historial" : formatDateKeyAR(selectedDate)}
             </p>
             <SuppliesBadgeStrip summary={aggregatedPeriodSupplies} />
           </div>
@@ -257,7 +261,7 @@ export function EarningsPanel({
           <div className="mt-4 rounded-xl border border-dashed border-navy-border bg-[#071426]/60 p-6 text-center text-xs text-celeste-soft">
             Todavía no hay cierres de caja registrados. Cuando entregues pedidos y presiones{" "}
             <strong className="text-[#F8FAFC]">Cerrar caja</strong>, aparecerá aquí el detalle por
-            fecha, productos vendidos e insumos consumidos.
+            fecha, productos vendidos y conteo de panes, medallones y fetas de cheddar.
           </div>
         ) : (
           <div className="mt-4 space-y-4">
@@ -295,11 +299,11 @@ export function EarningsPanel({
                     </p>
                   </div>
 
-                  {/* Conteo automático de insumos del cierre */}
+                  {/* Conteo de panes, medallones y fetas de cheddar */}
                   <div className="mt-3">
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-celeste-soft">
                       <Package className="h-3.5 w-3.5 text-celeste" />
-                      Insumos consumidos en el cierre
+                      Panes, medallones y cheddar vendidos en el cierre
                     </p>
                     <SuppliesBadgeStrip summary={supplies} />
                   </div>
@@ -315,7 +319,7 @@ export function EarningsPanel({
                           key={`${item.name}-${item.variantLabel}-${idx}`}
                           className="flex items-center justify-between rounded-lg border border-navy-border bg-[#0E213B] px-3 py-2 text-xs"
                         >
-                          <span className="font-bold text-[#F8FAFC]">
+                          <span className="font-bold text-[#F8FAFC] tabular-nums">
                             {item.quantity}x {item.name}{" "}
                             <span className="text-celeste">({item.variantLabel})</span>
                           </span>
@@ -327,7 +331,7 @@ export function EarningsPanel({
                     </div>
                   </div>
 
-                  {/* Desplegable con los pedidos incluidos (cada orden clickeable) */}
+                  {/* Desplegable con los pedidos incluidos */}
                   <details className="mt-3 rounded-lg border border-navy-border/80 bg-[#0E213B]/60 px-3 py-2">
                     <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-bold text-celeste-soft hover:text-[#F8FAFC]">
                       <Receipt className="h-3.5 w-3.5 text-celeste" />
@@ -365,6 +369,9 @@ export function EarningsPanel({
                                     <>
                                       <Truck className="h-3 w-3 text-celeste" />
                                       Delivery
+                                      {fullOrder.delivery_zone_name
+                                        ? ` · ${fullOrder.delivery_zone_name}`
+                                        : ""}
                                     </>
                                   ) : (
                                     <>
@@ -435,7 +442,10 @@ export function EarningsPanel({
                                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
                                     <div>
                                       <p className="font-bold text-[#F8FAFC]">
-                                        Dirección: {fullOrder.address || "No especificada"}
+                                        {fullOrder.delivery_zone_name
+                                          ? `${fullOrder.delivery_zone_name} — `
+                                          : ""}
+                                        {fullOrder.address || "No especificada"}
                                       </p>
                                       {fullOrder.address_notes && (
                                         <p className="text-[11px] text-celeste-soft">
@@ -453,7 +463,7 @@ export function EarningsPanel({
                                 <ul className="space-y-1.5 rounded-lg border border-navy-border bg-[#0E213B] p-2.5">
                                   {fullOrder.items.map((item, idx) => (
                                     <li key={`${item.productId}-${idx}`}>
-                                      <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
+                                      <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC] tabular-nums">
                                         <span>
                                           {item.quantity}x {item.name}{" "}
                                           {item.patties > 0 && (

@@ -6,6 +6,7 @@ interface BuildWhatsappMessageParams {
   customerName: string;
   customerPhone: string;
   fulfillmentType: FulfillmentType;
+  deliveryZoneName?: string | null;
   address: string | null;
   addressNotes: string | null;
   paymentMethod: PaymentMethod;
@@ -23,6 +24,7 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
     customerName,
     customerPhone,
     fulfillmentType,
+    deliveryZoneName,
     address,
     addressNotes,
     paymentMethod,
@@ -42,7 +44,8 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
   ];
 
   if (fulfillmentType === "delivery") {
-    lines.push(`*Entrega:* Delivery Santo Tomé (${formatARS(deliveryFee)})`);
+    const zoneLabel = deliveryZoneName?.trim() ? ` — ${deliveryZoneName.trim()}` : "";
+    lines.push(`*Entrega:* Delivery${zoneLabel} (${formatARS(deliveryFee)})`);
     lines.push(`*Dirección:* ${address || "-"}`);
     if (addressNotes?.trim()) {
       lines.push(`*Referencia:* ${addressNotes.trim()}`);
@@ -76,7 +79,9 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
   lines.push("--------------------------------");
   lines.push(`*Subtotal:* ${formatARS(subtotal)}`);
   if (fulfillmentType === "delivery") {
-    lines.push(`*Envío:* ${formatARS(deliveryFee)}`);
+    lines.push(
+      `*Envío${deliveryZoneName?.trim() ? ` (${deliveryZoneName.trim()})` : ""}:* ${formatARS(deliveryFee)}`
+    );
   }
   lines.push(`*TOTAL: ${formatARS(total)}*`);
 
@@ -88,8 +93,10 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
     lines.push(
       `*Pago:* Efectivo (Abona con ${formatARS(cashTendered)} · Vuelto ${formatARS(cashTendered - total)})`
     );
-  } else {
+  } else if (cashTendered && cashTendered === total) {
     lines.push("*Pago:* Efectivo (Pago justo)");
+  } else {
+    lines.push("*Pago:* Efectivo");
   }
 
   return lines.join("\n");

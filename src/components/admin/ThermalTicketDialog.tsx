@@ -57,7 +57,9 @@ function TicketReceiptContent({
 
         {order.fulfillment_type === "delivery" ? (
           <div className="mt-2 border-2 border-black p-2">
-            <p className="text-[10px] font-extrabold uppercase tracking-wide">ENVIAR A:</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-wide">
+              ENVIAR A{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}:
+            </p>
             <p className="text-sm font-extrabold uppercase leading-snug">
               {order.address?.trim() || "SIN DIRECCIÓN ESPECIFICADA"}
             </p>

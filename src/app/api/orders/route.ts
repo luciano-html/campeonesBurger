@@ -28,6 +28,12 @@ export async function POST(request: Request) {
     if (isPos) {
       const authErr = await requireAdminPin(request);
       if (authErr) return authErr;
+      if (!body.customer_name?.trim()) {
+        return NextResponse.json(
+          { error: "Ingresá el nombre del cliente para cargar la venta." },
+          { status: 400 }
+        );
+      }
     } else if (!body.customer_name?.trim() || !body.customer_phone?.trim()) {
       return NextResponse.json(
         { error: "Ingresá tu nombre y teléfono para armar el pedido." },
@@ -37,7 +43,7 @@ export async function POST(request: Request) {
 
     if (body.fulfillment_type === "delivery" && !body.address?.trim()) {
       return NextResponse.json(
-        { error: "Ingresá la dirección de entrega en Santo Tomé." },
+        { error: "Ingresá la dirección de entrega." },
         { status: 400 }
       );
     }

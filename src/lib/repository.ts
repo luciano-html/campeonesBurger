@@ -2,17 +2,21 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_CATEGORIES, INITIAL_PRODUCTS, INITIAL_SETTINGS } from "@/data/initial-catalog";
+import {
+  DEFAULT_DELIVERY_ZONES,
+  mergeRemovedIntoComment,
+} from "@/lib/burger-modules";
 import { sanitizeText, validateSafeImageInput } from "@/lib/security";
-import { calculateSuppliesSummary } from "@/lib/supplies";
+import { buildItemsSummaryFromOrders, calculateSuppliesSummary } from "@/lib/supplies";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
 import { buildWhatsappMessage } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
   CashClosure,
-  CashClosureItemSummary,
   CategoryConfig,
   CategoryPricingMode,
   ComboComponentItem,
+  DeliveryZone,
   FulfillmentType,
   Order,
   OrderItem,
@@ -20,6 +24,7 @@ import type {
   PaymentMethod,
   Product,
   ProductCategory,
+  ProductIngredientModule,
   ProductSupplyItem,
   ProductVariant,
   StoreSettings,
@@ -35,7 +40,9 @@ interface LocalDbSchema {
 }
 
 const DATA_DIR = path.join(process.cwd(), "data");
-const LOCAL_DB_PATH = path.join(DATA_DIR, "demo-db.json");
+const LOCAL_DB_PATH = path.join(DATA_DIR, "data-demo-unused");
+const ACTUAL_LOCAL_DB_PATH = path.join(DATA_DIR, "demo-db.json");
+void LOCAL_DB_PATH;
 const UPLOADS_DIR = path.join(process.cwd(), "public", "images", "uploads");
 
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -44,6 +51,28 @@ function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
   const next = writeQueue.then(fn, fn);
   writeQueue = next.catch(() => {});
   return next;
+}
+
+export function normalizeDeliveryZones(raw?: DeliveryZone[] | null): DeliveryZone[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_DELIVERY_ZONES.map((z) => ({ ...z }));
+  }
+
+  const seen = new Set<string>();
+  const cleaned: DeliveryZone[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item.name !== "string") continue;
+    const name = sanitizeText(item.name, 60);
+    if (!name) continue;
+    const rawId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : slugifyName(name);
+    const id = seen.has(rawId) ? `${rawId}-${cleaned.length + 1}` : rawId;
+    seen.add(id);
+    const price = Math.max(0, Math.round(Number(item.price) || 0));
+    cleaned.push({ id, name, price });
+  }
+
+  return cleaned.length > 0 ? cleaned : DEFAULT_DELIVERY_ZONES.map((z) => ({ ...z }));
 }
 
 export function normalizeCategories(raw?: CategoryConfig[] | null): CategoryConfig[] {
@@ -99,10 +128,16 @@ export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
     typeof rawPct === "number" && Number.isFinite(rawPct)
       ? Math.max(0, Math.min(90, Math.round(rawPct)))
       : INITIAL_SETTINGS.combo_papas_discount_pct;
+  const zones = normalizeDeliveryZones(settings.delivery_zones);
 
   return {
     ...INITIAL_SETTINGS,
     ...settings,
+    delivery_zones: zones,
+    delivery_fee:
+      typeof settings.delivery_fee === "number" && Number.isFinite(settings.delivery_fee)
+        ? settings.delivery_fee
+        : zones[0]?.price ?? 1500,
     burgers_section_title: sanitizeText(settings.burgers_section_title, 60) || "Hamburguesas",
     combo_papas_discount_pct: comboPct,
     categories: normalizeCategories(settings.categories),
@@ -126,18 +161,20 @@ function mergeMissingSimpleVariants(products: Product[]): { products: Product[];
       variants: [simpleVariant, ...product.variants],
     };
   });
-  return { products: merged, changed };
+  return { products, changed };
 }
 
 async function readLocalDb(): Promise<LocalDbSchema> {
   try {
-    const raw = await fs.readFile(LOCAL_DB_PATH, "utf-8");
+    const raw = await fs.readFile(ACTUAL_LOCAL_DB_PATH, "utf-8");
     const parsed = JSON.parse(raw) as LocalDbSchema;
     const rawProducts = parsed.products?.length ? parsed.products : INITIAL_PRODUCTS;
     const { products, changed } = mergeMissingSimpleVariants(rawProducts);
+    const zones = normalizeDeliveryZones(parsed.settings?.delivery_zones);
     const mergedSettings: StoreSettings = {
       ...INITIAL_SETTINGS,
       ...parsed.settings,
+      delivery_zones: zones,
       burgers_section_title:
         sanitizeText(parsed.settings?.burgers_section_title, 60) ||
         INITIAL_SETTINGS.burgers_section_title,
@@ -169,7 +206,7 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       updatedAt: new Date().toISOString(),
     };
     await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(LOCAL_DB_PATH, JSON.stringify(seed, null, 2), "utf-8");
+    await fs.writeFile(ACTUAL_LOCAL_DB_PATH, JSON.stringify(seed, null, 2), "utf-8");
     return seed;
   }
 }
@@ -177,7 +214,7 @@ async function readLocalDb(): Promise<LocalDbSchema> {
 async function writeLocalDb(db: LocalDbSchema): Promise<void> {
   db.updatedAt = new Date().toISOString();
   await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(LOCAL_DB_PATH, JSON.stringify(db, null, 2), "utf-8");
+  await fs.writeFile(ACTUAL_LOCAL_DB_PATH, JSON.stringify(db, null, 2), "utf-8");
 }
 
 async function ensureSupabaseSeeded(): Promise<void> {
@@ -209,7 +246,14 @@ async function ensureSupabaseSeeded(): Promise<void> {
     .select("id", { count: "exact", head: true });
 
   if (!count || count === 0) {
-    await supabase.from("products").upsert(INITIAL_PRODUCTS);
+    const legacySeedProducts = INITIAL_PRODUCTS.map(
+      ({ includes_fries: _f, ingredients: _i, ...rest }) => {
+        void _f;
+        void _i;
+        return rest;
+      }
+    );
+    await supabase.from("products").upsert(legacySeedProducts);
   }
 }
 
@@ -294,6 +338,7 @@ export interface CreateOrderInput {
   customer_name: string;
   customer_phone: string;
   fulfillment_type: FulfillmentType;
+  delivery_zone_id?: string | null;
   address?: string | null;
   address_notes?: string | null;
   payment_method: PaymentMethod;
@@ -303,6 +348,7 @@ export interface CreateOrderInput {
     variantId: string;
     quantity: number;
     comment?: string;
+    removed_ingredients?: string[] | null;
   }>;
 }
 
@@ -319,6 +365,15 @@ function getMaxOrderNumber(orders: Order[]): number {
   return maxNum;
 }
 
+function sanitizeRemovedIngredients(raw?: string[] | null): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const cleaned = raw
+    .map((item) => sanitizeText(item, 50))
+    .filter((item) => item.length > 0)
+    .slice(0, 15);
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const state = await getAppState();
   const settings = state.settings;
@@ -328,20 +383,32 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     throw new Error("El local está cerrado en este momento. No se reciben pedidos.");
   }
 
-  const customerName = sanitizeText(input.customer_name, 80) || (isPos ? "Mostrador" : "");
+  const customerName = sanitizeText(input.customer_name, 80);
   const customerPhone = sanitizeText(input.customer_phone, 32);
 
-  if (!isPos && (!customerName || !customerPhone)) {
+  if (!customerName) {
+    throw new Error("Ingresá el nombre del cliente para registrar el pedido.");
+  }
+
+  if (!isPos && !customerPhone) {
     throw new Error("Ingresá tu nombre y teléfono para armar el pedido.");
   }
 
   const cleanAddress =
     input.fulfillment_type === "delivery" ? sanitizeText(input.address, 180) : null;
   if (input.fulfillment_type === "delivery" && !cleanAddress) {
-    throw new Error("Ingresá la dirección de entrega en Santo Tomé.");
+    throw new Error("Ingresá la dirección de entrega.");
   }
   const cleanNotes =
     input.fulfillment_type === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
+
+  const zones = settings.delivery_zones?.length
+    ? settings.delivery_zones
+    : DEFAULT_DELIVERY_ZONES;
+  const selectedZone =
+    input.fulfillment_type === "delivery"
+      ? zones.find((z) => z.id === input.delivery_zone_id) ?? zones[0] ?? null
+      : null;
 
   const productsMap = new Map(state.products.map((p) => [p.id, p]));
 
@@ -387,6 +454,12 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       throw new Error(`El producto "${reqItem.productId}" no está disponible en este momento.`);
     }
     const qty = Math.max(1, Math.min(20, Math.floor(Number(reqItem.quantity) || 1)));
+    const removedIngredients = sanitizeRemovedIngredients(reqItem.removed_ingredients);
+    const cleanManualComment = sanitizeText(reqItem.comment, 220);
+    const finalComment = sanitizeText(
+      mergeRemovedIntoComment(removedIngredients, cleanManualComment),
+      260
+    );
 
     if (reqItem.variantId === "combo-papas" && product.category === "papas" && hasMainItem) {
       const pct = settings.combo_papas_discount_pct ?? 10;
@@ -402,7 +475,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         patties: 0,
         unitPrice: comboPrice,
         quantity: qty,
-        comment: sanitizeText(reqItem.comment, 220),
+        comment: finalComment,
+        removed_ingredients: null,
         combo_items: null,
       });
       continue;
@@ -423,7 +497,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       patties: variant.patties,
       unitPrice: variant.price,
       quantity: qty,
-      comment: sanitizeText(reqItem.comment, 220),
+      comment: finalComment,
+      removed_ingredients: removedIngredients,
       combo_items: hydrateComboItems(product.combo_items),
     });
   }
@@ -433,8 +508,15 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   }
 
   const subtotal = resolvedItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-  const deliveryFee = input.fulfillment_type === "delivery" ? settings.delivery_fee : 0;
+  const deliveryFee =
+    input.fulfillment_type === "delivery"
+      ? selectedZone?.price ?? settings.delivery_fee
+      : 0;
+  const deliveryZoneId = input.fulfillment_type === "delivery" ? selectedZone?.id ?? null : null;
+  const deliveryZoneName =
+    input.fulfillment_type === "delivery" ? selectedZone?.name ?? null : null;
   const total = subtotal + deliveryFee;
+
   const cleanCashTendered =
     input.payment_method === "cash" &&
     typeof input.cash_tendered === "number" &&
@@ -443,8 +525,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       ? Math.round(input.cash_tendered)
       : null;
 
-  if (!isPos && input.payment_method === "cash") {
-    if (cleanCashTendered === null || cleanCashTendered < total) {
+  if (!isPos && input.payment_method === "cash" && cleanCashTendered !== null) {
+    if (cleanCashTendered < total) {
       throw new Error("El monto en efectivo debe ser mayor o igual al total del pedido.");
     }
   }
@@ -465,6 +547,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           customerName,
           customerPhone,
           fulfillmentType: input.fulfillment_type,
+          deliveryZoneName,
           address: cleanAddress,
           addressNotes: cleanNotes,
           paymentMethod: input.payment_method,
@@ -483,6 +566,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           customer_name: customerName,
           customer_phone: customerPhone,
           fulfillment_type: input.fulfillment_type,
+          delivery_zone_id: deliveryZoneId,
+          delivery_zone_name: deliveryZoneName,
           address: cleanAddress,
           address_notes: cleanNotes,
           payment_method: input.payment_method,
@@ -506,13 +591,26 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
         let finalError = error;
         const lowerErr = error?.message?.toLowerCase() ?? "";
-        if (error && (lowerErr.includes("source") || lowerErr.includes("wsp_confirmed"))) {
+        if (
+          error &&
+          (lowerErr.includes("source") ||
+            lowerErr.includes("wsp_confirmed") ||
+            lowerErr.includes("delivery_zone"))
+        ) {
           const fallbackPayload: Record<string, unknown> = { ...payload };
           if (lowerErr.includes("source")) delete fallbackPayload.source;
           if (lowerErr.includes("wsp_confirmed")) delete fallbackPayload.wsp_confirmed;
+          if (lowerErr.includes("delivery_zone")) {
+            delete fallbackPayload.delivery_zone_id;
+            delete fallbackPayload.delivery_zone_name;
+          }
           const retry = await supabase.from("orders").insert(fallbackPayload).select("*").single();
           if (!retry.error && retry.data) {
-            return retry.data as Order;
+            return {
+              ...(retry.data as Order),
+              delivery_zone_id: deliveryZoneId,
+              delivery_zone_name: deliveryZoneName,
+            };
           }
           finalError = retry.error;
         }
@@ -543,6 +641,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       customerName,
       customerPhone,
       fulfillmentType: input.fulfillment_type,
+      deliveryZoneName,
       address: cleanAddress,
       addressNotes: cleanNotes,
       paymentMethod: input.payment_method,
@@ -561,6 +660,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       customer_name: customerName,
       customer_phone: customerPhone,
       fulfillment_type: input.fulfillment_type,
+      delivery_zone_id: deliveryZoneId,
+      delivery_zone_name: deliveryZoneName,
       address: cleanAddress,
       address_notes: cleanNotes,
       payment_method: input.payment_method,
@@ -633,6 +734,7 @@ export interface UpdateOrderFullInput {
   customer_name: string;
   customer_phone: string;
   fulfillment_type: FulfillmentType;
+  delivery_zone_id?: string | null;
   address?: string | null;
   address_notes?: string | null;
   payment_method: PaymentMethod;
@@ -647,8 +749,12 @@ export async function updateOrderFull(
   const cleanCode = code.toUpperCase().replace(/^#/, "");
   const state = await getAppState();
   const settings = state.settings;
+  const existingOrder = state.orders.find((o) => o.code.toUpperCase() === cleanCode) ?? null;
 
-  const customerName = sanitizeText(input.customer_name, 80) || "Mostrador";
+  const customerName = sanitizeText(input.customer_name, 80);
+  if (!customerName) {
+    throw new Error("El nombre del cliente es obligatorio.");
+  }
   const customerPhone = sanitizeText(input.customer_phone, 32);
   const fulfillmentType: FulfillmentType =
     input.fulfillment_type === "delivery" ? "delivery" : "pickup";
@@ -713,14 +819,39 @@ export async function updateOrderFull(
       patties: Math.max(0, Math.min(20, Math.floor(Number(item.patties) || 0))),
       unitPrice: Math.max(0, Math.round(Number(item.unitPrice) || 0)),
       quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
-      comment: sanitizeText(item.comment, 220),
+      comment: sanitizeText(item.comment, 260),
+      removed_ingredients: sanitizeRemovedIngredients(item.removed_ingredients),
       combo_items: cleanCombo,
     };
   });
 
+  const zones = settings.delivery_zones?.length
+    ? settings.delivery_zones
+    : DEFAULT_DELIVERY_ZONES;
+  const matchedZone =
+    fulfillmentType === "delivery" && input.delivery_zone_id
+      ? zones.find((z) => z.id === input.delivery_zone_id) ?? null
+      : null;
+
   const subtotal = cleanItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
-  const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;
+  const deliveryFee =
+    fulfillmentType === "delivery"
+      ? matchedZone
+        ? matchedZone.price
+        : existingOrder?.fulfillment_type === "delivery"
+          ? existingOrder.delivery_fee
+          : zones[0]?.price ?? settings.delivery_fee
+      : 0;
+  const deliveryZoneId =
+    fulfillmentType === "delivery"
+      ? matchedZone?.id ?? existingOrder?.delivery_zone_id ?? zones[0]?.id ?? null
+      : null;
+  const deliveryZoneName =
+    fulfillmentType === "delivery"
+      ? matchedZone?.name ?? existingOrder?.delivery_zone_name ?? zones[0]?.name ?? null
+      : null;
   const total = subtotal + deliveryFee;
+
   const paymentMethod: PaymentMethod =
     input.payment_method === "transfer" ? "transfer" : "cash";
   const cleanCashTendered =
@@ -736,6 +867,7 @@ export async function updateOrderFull(
     customerName,
     customerPhone,
     fulfillmentType,
+    deliveryZoneName,
     address: cleanAddress,
     addressNotes: cleanNotes,
     paymentMethod,
@@ -748,10 +880,12 @@ export async function updateOrderFull(
   });
 
   const now = new Date().toISOString();
-  const updatePayload = {
+  const updatePayload: Record<string, unknown> = {
     customer_name: customerName,
     customer_phone: customerPhone,
     fulfillment_type: fulfillmentType,
+    delivery_zone_id: deliveryZoneId,
+    delivery_zone_name: deliveryZoneName,
     address: cleanAddress,
     address_notes: cleanNotes,
     payment_method: paymentMethod,
@@ -774,6 +908,25 @@ export async function updateOrderFull(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Order;
+      if (error && error.message?.toLowerCase().includes("delivery_zone")) {
+        const legacyPayload = { ...updatePayload };
+        delete legacyPayload.delivery_zone_id;
+        delete legacyPayload.delivery_zone_name;
+        const retry = await supabase
+          .from("orders")
+          .update(legacyPayload)
+          .eq("code", cleanCode)
+          .select("*")
+          .maybeSingle();
+        if (!retry.error && retry.data) {
+          return {
+            ...(retry.data as Order),
+            delivery_zone_id: deliveryZoneId,
+            delivery_zone_name: deliveryZoneName,
+          };
+        }
+        if (retry.error) throw new Error(retry.error.message);
+      }
       if (error) throw new Error(error.message);
     }
   }
@@ -784,7 +937,7 @@ export async function updateOrderFull(
     if (idx === -1) return null;
     db.orders[idx] = {
       ...db.orders[idx],
-      ...updatePayload,
+      ...(updatePayload as Partial<Order>),
     };
     await writeLocalDb(db);
     return db.orders[idx];
@@ -827,6 +980,49 @@ export async function deleteOrder(code: string): Promise<boolean> {
   });
 }
 
+export async function restoreOrder(orderSnapshot: Order): Promise<Order> {
+  const cleanOrder: Order = {
+    ...orderSnapshot,
+    code: sanitizeText(orderSnapshot.code, 24).toUpperCase(),
+    customer_name: sanitizeText(orderSnapshot.customer_name, 80) || "Cliente",
+    customer_phone: sanitizeText(orderSnapshot.customer_phone, 32),
+    updated_at: new Date().toISOString(),
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("orders")
+        .upsert(cleanOrder, { onConflict: "code" })
+        .select("*")
+        .single();
+      if (!error && data) return data as Order;
+      if (error && error.message?.toLowerCase().includes("delivery_zone")) {
+        const legacy: Record<string, unknown> = { ...cleanOrder };
+        delete legacy.delivery_zone_id;
+        delete legacy.delivery_zone_name;
+        const retry = await supabase
+          .from("orders")
+          .upsert(legacy, { onConflict: "code" })
+          .select("*")
+          .single();
+        if (!retry.error && retry.data) return retry.data as Order;
+        if (retry.error) throw new Error(retry.error.message);
+      }
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    db.orders = db.orders.filter((o) => o.code.toUpperCase() !== cleanOrder.code.toUpperCase());
+    db.orders.unshift(cleanOrder);
+    await writeLocalDb(db);
+    return cleanOrder;
+  });
+}
+
 export async function updateStoreSettings(
   patch: Partial<Omit<StoreSettings, "id" | "updated_at">>
 ): Promise<StoreSettings> {
@@ -835,6 +1031,13 @@ export async function updateStoreSettings(
 
   if (patch.is_open !== undefined) cleanPatch.is_open = patch.is_open;
   if (patch.delivery_fee !== undefined) cleanPatch.delivery_fee = patch.delivery_fee;
+  if (patch.delivery_zones !== undefined) {
+    const normalizedZones = normalizeDeliveryZones(patch.delivery_zones);
+    cleanPatch.delivery_zones = normalizedZones;
+    if (patch.delivery_fee === undefined && normalizedZones[0]) {
+      cleanPatch.delivery_fee = normalizedZones[0].price;
+    }
+  }
   if (patch.whatsapp_number !== undefined) cleanPatch.whatsapp_number = patch.whatsapp_number;
   if (patch.transfer_alias !== undefined) cleanPatch.transfer_alias = patch.transfer_alias;
   if (patch.pickup_address !== undefined) cleanPatch.pickup_address = patch.pickup_address;
@@ -870,6 +1073,7 @@ export async function updateStoreSettings(
         const msg = error.message?.toLowerCase() ?? "";
         if (
           msg.includes("categories") ||
+          msg.includes("delivery_zones") ||
           msg.includes("burgers_section_title") ||
           msg.includes("combo_papas_discount_pct") ||
           error.code === "42703" ||
@@ -886,9 +1090,20 @@ export async function updateStoreSettings(
 
   return enqueueWrite(async () => {
     const db = await readLocalDb();
+    const nextZones =
+      patch.delivery_zones !== undefined
+        ? normalizeDeliveryZones(patch.delivery_zones)
+        : normalizeDeliveryZones(db.settings.delivery_zones);
     db.settings = {
       ...db.settings,
       ...(patch as Partial<StoreSettings>),
+      delivery_zones: nextZones,
+      delivery_fee:
+        patch.delivery_fee !== undefined
+          ? patch.delivery_fee
+          : patch.delivery_zones !== undefined
+            ? nextZones[0]?.price ?? db.settings.delivery_fee
+            : db.settings.delivery_fee,
       burgers_section_title:
         sanitizeText(patch.burgers_section_title ?? db.settings.burgers_section_title, 60) ||
         "Hamburguesas",
@@ -912,6 +1127,8 @@ export interface UpdateProductInput {
   description?: string;
   imageDataUrl?: string | null;
   variants?: ProductVariant[];
+  includes_fries?: boolean | null;
+  ingredients?: ProductIngredientModule[] | null;
   combo_items?: ComboComponentItem[] | null;
   trays_per_unit?: number | null;
   extra_supplies?: ProductSupplyItem[] | null;
@@ -926,6 +1143,27 @@ function sanitizeSupplyItems(items?: ProductSupplyItem[] | null): ProductSupplyI
     }))
     .filter((entry) => entry.name.length > 0 && entry.quantity > 0);
   return cleaned.length > 0 ? cleaned : null;
+}
+
+function sanitizeIngredientModules(
+  items?: ProductIngredientModule[] | null
+): ProductIngredientModule[] | null {
+  if (!Array.isArray(items)) return null;
+  return items
+    .map((entry, idx) => {
+      const name = sanitizeText(entry?.name, 50);
+      const id = sanitizeText(entry?.id, 50) || slugifyName(name) || `mod-${idx + 1}`;
+      const isCheddar = Boolean(entry?.isCheddarSlices || /cheddar/i.test(name));
+      return {
+        id,
+        name,
+        quantity: Math.max(0, Math.min(20, Math.floor(Number(entry?.quantity) || 0))),
+        scaleWithPatties: Boolean(entry?.scaleWithPatties),
+        isCheddarSlices: isCheddar,
+        removableByCustomer: entry?.removableByCustomer !== false,
+      };
+    })
+    .filter((entry) => entry.name.length > 0 && entry.quantity > 0);
 }
 
 export async function updateProduct(
@@ -992,6 +1230,15 @@ export async function updateProduct(
     cleanPatch.variants = cleanVariants;
   }
 
+  if (patch.includes_fries !== undefined) {
+    cleanPatch.includes_fries =
+      typeof patch.includes_fries === "boolean" ? patch.includes_fries : null;
+  }
+
+  if (patch.ingredients !== undefined) {
+    cleanPatch.ingredients = sanitizeIngredientModules(patch.ingredients);
+  }
+
   if (patch.combo_items !== undefined) {
     cleanPatch.combo_items =
       Array.isArray(patch.combo_items) && patch.combo_items.length > 0
@@ -1036,6 +1283,8 @@ export async function updateProduct(
       if (error) {
         const msg = error.message?.toLowerCase() ?? "";
         if (
+          msg.includes("includes_fries") ||
+          msg.includes("ingredients") ||
           msg.includes("trays_per_unit") ||
           msg.includes("extra_supplies") ||
           msg.includes("combo_items") ||
@@ -1043,7 +1292,7 @@ export async function updateProduct(
           error.code === "PGRST204"
         ) {
           throw new Error(
-            "Ejecutá el archivo schema.sql actualizado en Supabase para guardar los nuevos campos de insumos."
+            "Ejecutá el archivo schema.sql actualizado en Supabase para guardar la receta modular e insumos."
           );
         }
         throw new Error(error.message);
@@ -1086,6 +1335,54 @@ export async function deleteProduct(id: string): Promise<boolean> {
     if (db.products.length === before) return false;
     await writeLocalDb(db);
     return true;
+  });
+}
+
+export async function restoreProduct(productSnapshot: Product): Promise<Product> {
+  const cleanProduct: Product = {
+    ...productSnapshot,
+    id: sanitizeText(productSnapshot.id, 80) || `item-${Date.now()}`,
+    slug: sanitizeText(productSnapshot.slug || productSnapshot.id, 80) || `item-${Date.now()}`,
+    name: sanitizeText(productSnapshot.name, 80) || "Plato",
+    description: sanitizeText(productSnapshot.description, 400) || "Plato restaurado.",
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("products")
+        .upsert(cleanProduct, { onConflict: "id" })
+        .select("*")
+        .single();
+      if (!error && data) return data as Product;
+      if (
+        error &&
+        (error.message?.toLowerCase().includes("includes_fries") ||
+          error.message?.toLowerCase().includes("ingredients"))
+      ) {
+        const legacy: Record<string, unknown> = { ...cleanProduct };
+        delete legacy.includes_fries;
+        delete legacy.ingredients;
+        const retry = await supabase
+          .from("products")
+          .upsert(legacy, { onConflict: "id" })
+          .select("*")
+          .single();
+        if (!retry.error && retry.data) return retry.data as Product;
+        if (retry.error) throw new Error(retry.error.message);
+      }
+      if (error) throw new Error(error.message);
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    db.products = db.products.filter((p) => p.id !== cleanProduct.id);
+    db.products.push(cleanProduct);
+    db.products.sort((a, b) => a.sort_order - b.sort_order);
+    await writeLocalDb(db);
+    return cleanProduct;
   });
 }
 
@@ -1158,6 +1455,8 @@ export async function createProduct(input: {
   description: string;
   imageDataUrl?: string | null;
   variants: ProductVariant[];
+  includes_fries?: boolean | null;
+  ingredients?: ProductIngredientModule[] | null;
   combo_items?: ComboComponentItem[] | null;
   trays_per_unit?: number | null;
   extra_supplies?: ProductSupplyItem[] | null;
@@ -1203,6 +1502,9 @@ export async function createProduct(input: {
         }))
       : null;
 
+  const cleanIngredients = sanitizeIngredientModules(input.ingredients);
+  const cleanIncludesFries =
+    typeof input.includes_fries === "boolean" ? input.includes_fries : null;
   const cleanTrays =
     typeof input.trays_per_unit === "number" && Number.isFinite(input.trays_per_unit)
       ? Math.max(0, Math.min(20, Math.floor(input.trays_per_unit)))
@@ -1235,6 +1537,8 @@ export async function createProduct(input: {
     description: cleanDescription,
     image_url: imageUrl,
     variants: validVariants,
+    ...(cleanIncludesFries !== null ? { includes_fries: cleanIncludesFries } : {}),
+    ...(cleanIngredients !== null ? { ingredients: cleanIngredients } : {}),
     ...(cleanComboItems ? { combo_items: cleanComboItems } : {}),
     ...(cleanTrays !== null ? { trays_per_unit: cleanTrays } : {}),
     ...(cleanExtraSupplies ? { extra_supplies: cleanExtraSupplies } : {}),
@@ -1253,6 +1557,20 @@ export async function createProduct(input: {
       if (!error && data) return data as Product;
       if (error) {
         const msg = error.message?.toLowerCase() ?? "";
+        if (
+          msg.includes("includes_fries") ||
+          msg.includes("ingredients")
+        ) {
+          const legacyProduct: Record<string, unknown> = { ...product };
+          delete legacyProduct.includes_fries;
+          delete legacyProduct.ingredients;
+          const retry = await supabase
+            .from("products")
+            .insert(legacyProduct)
+            .select("*")
+            .single();
+          if (!retry.error && retry.data) return retry.data as Product;
+        }
         if (
           error.code === "23514" ||
           msg.includes("combo_items") ||
@@ -1371,7 +1689,6 @@ export async function deleteCategory(
     throw new Error("La categoría Hamburguesas es fija y no se puede eliminar.");
   }
 
-  // Conserva todos los platos cargados en public.products sin borrarlos
   const nextCategories = state.settings.categories
     .filter((c) => c.id !== cleanId)
     .map((c, idx) => ({ ...c, sort_order: idx + 1 }));
@@ -1395,7 +1712,6 @@ function getArgentinaDateKey(iso: string): string {
 
 function buildClosureFromOrders(openOrders: Order[], products: Product[]): CashClosure {
   const now = new Date().toISOString();
-  const itemMap = new Map<string, CashClosureItemSummary>();
 
   let totalAmount = 0;
   let cashAmount = 0;
@@ -1410,23 +1726,6 @@ function buildClosureFromOrders(openOrders: Order[], products: Product[]): CashC
       transferAmount += order.total;
     }
     deliveryFeesTotal += order.delivery_fee || 0;
-
-    for (const item of order.items) {
-      const key = `${item.name}__${item.variantLabel}`;
-      const existing = itemMap.get(key);
-      const revenue = item.unitPrice * item.quantity;
-      if (existing) {
-        existing.quantity += item.quantity;
-        existing.revenue += revenue;
-      } else {
-        itemMap.set(key, {
-          name: item.name,
-          variantLabel: item.variantLabel,
-          quantity: item.quantity,
-          revenue,
-        });
-      }
-    }
   }
 
   return {
@@ -1438,13 +1737,15 @@ function buildClosureFromOrders(openOrders: Order[], products: Product[]): CashC
     cash_amount: cashAmount,
     transfer_amount: transferAmount,
     delivery_fees_total: deliveryFeesTotal,
-    items_summary: Array.from(itemMap.values()).sort((a, b) => b.quantity - a.quantity),
+    items_summary: buildItemsSummaryFromOrders(openOrders),
     orders_detail: openOrders.map((o) => ({
       code: o.code,
       customer_name: o.customer_name,
       customer_phone: o.customer_phone,
       payment_method: o.payment_method,
       fulfillment_type: o.fulfillment_type,
+      delivery_zone_id: o.delivery_zone_id ?? null,
+      delivery_zone_name: o.delivery_zone_name ?? null,
       address: o.address,
       address_notes: o.address_notes,
       subtotal: o.subtotal,
@@ -1479,7 +1780,11 @@ export async function createCashClosure(): Promise<CashClosure> {
         let { error: insertErr } = await supabase.from("cash_closures").insert(closure);
         if (insertErr) {
           const msg = insertErr.message?.toLowerCase() ?? "";
-          if (msg.includes("supplies_summary") || insertErr.code === "42703" || insertErr.code === "PGRST204") {
+          if (
+            msg.includes("supplies_summary") ||
+            insertErr.code === "42703" ||
+            insertErr.code === "PGRST204"
+          ) {
             const { supplies_summary: _omit, ...legacyClosure } = closure;
             void _omit;
             const retry = await supabase.from("cash_closures").insert(legacyClosure);

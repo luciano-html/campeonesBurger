@@ -1,14 +1,22 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImagePlus, Minus, Package, Plus, Trash2, X } from "lucide-react";
+import { Check, ImagePlus, Minus, Package, Plus, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { UndoBanner } from "@/components/UndoBanner";
+import {
+  buildDescriptionFromModules,
+  doesProductIncludeFries,
+  getEffectiveProductModules,
+  inferModulesFromDescription,
+  PRESET_INGREDIENT_MODULES,
+} from "@/lib/burger-modules";
 import { formatARS } from "@/lib/format";
-import { getEffectiveTraysPerUnit, STANDARD_BREAD_OPTIONS } from "@/lib/supplies";
+import { STANDARD_BREAD_OPTIONS } from "@/lib/supplies";
 import type {
   CategoryConfig,
   ComboComponentItem,
   Product,
-  ProductSupplyItem,
+  ProductIngredientModule,
   ProductVariant,
 } from "@/types/domain";
 
@@ -18,11 +26,6 @@ interface DraftVariant {
   pattiesInput: string;
   priceInput: string;
   compareAtInput: string;
-}
-
-interface DraftSupplyItem {
-  name: string;
-  quantityInput: string;
 }
 
 interface EditProductDialogProps {
@@ -52,13 +55,15 @@ export function EditProductDialog({
   const breadId = useId();
   const descId = useId();
   const fileId = useId();
+  const customModId = useId();
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [bread, setBread] = useState("");
-  const [traysPerUnit, setTraysPerUnit] = useState(0);
-  const [extraSupplies, setExtraSupplies] = useState<DraftSupplyItem[]>([]);
+  const [includesFries, setIncludesFries] = useState(false);
+  const [modules, setModules] = useState<ProductIngredientModule[]>([]);
+  const [customModName, setCustomModName] = useState("");
   const [variants, setVariants] = useState<DraftVariant[]>([]);
   const [comboItems, setComboItems] = useState<ComboComponentItem[]>([]);
   const [newComboProdId, setNewComboProdId] = useState("");
@@ -66,6 +71,10 @@ export function EditProductDialog({
   const [newImageDataUrl, setNewImageDataUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [undoState, setUndoState] = useState<{
+    message: string;
+    restore: () => void;
+  } | null>(null);
 
   const baseProducts = useMemo(
     () => allProducts.filter((p) => p.category !== "combos"),
@@ -89,15 +98,9 @@ export function EditProductDialog({
       setCategory(product.category);
       setDescription(product.description);
       setBread(product.bread ?? "");
-      setTraysPerUnit(getEffectiveTraysPerUnit(product));
-      setExtraSupplies(
-        Array.isArray(product.extra_supplies)
-          ? product.extra_supplies.map((e) => ({
-              name: e.name,
-              quantityInput: String(e.quantity),
-            }))
-          : []
-      );
+      setIncludesFries(doesProductIncludeFries(product, categories));
+      setModules(getEffectiveProductModules(product, categories));
+      setCustomModName("");
       setVariants(
         product.variants.map((v) => ({
           id: v.id,
@@ -114,10 +117,11 @@ export function EditProductDialog({
       );
       setNewImageDataUrl(null);
       setErrorMsg(null);
+      setUndoState(null);
     }
 
     if (!dialog.open) dialog.showModal();
-  }, [product]);
+  }, [product, categories]);
 
   useEffect(() => {
     if (!newComboProdId && baseProducts[0]) {
@@ -153,6 +157,121 @@ export function EditProductDialog({
     () => baseProducts.find((p) => p.id === newComboProdId) ?? baseProducts[0] ?? null,
     [baseProducts, newComboProdId]
   );
+
+  const cheddarModule = useMemo(
+    () => modules.find((m) => m.isCheddarSlices || m.id === "cheddar") ?? null,
+    [modules]
+  );
+  const cheddarPerPatty = cheddarModule ? cheddarModule.quantity : 0;
+
+  const nonCheddarPresets = useMemo(
+    () => PRESET_INGREDIENT_MODULES.filter((p) => !p.isCheddarSlices),
+    []
+  );
+  const nonCheddarModules = useMemo(
+    () => modules.filter((m) => !m.isCheddarSlices && m.id !== "cheddar"),
+    [modules]
+  );
+
+  const handleSetCheddarPerPatty = (nextCount: number) => {
+    const clamped = Math.max(0, Math.min(8, nextCount));
+    setModules((prev) => {
+      const others = prev.filter((m) => !m.isCheddarSlices && m.id !== "cheddar");
+      if (clamped === 0) return others;
+      const existing = prev.find((m) => m.isCheddarSlices || m.id === "cheddar");
+      return [
+        {
+          id: "cheddar",
+          name: "Fetas de cheddar",
+          quantity: clamped,
+          scaleWithPatties: true,
+          isCheddarSlices: true,
+          removableByCustomer: existing ? existing.removableByCustomer !== false : true,
+        },
+        ...others,
+      ];
+    });
+  };
+
+  const handleTogglePresetModule = (preset: ProductIngredientModule) => {
+    const existingIdx = modules.findIndex((m) => m.id === preset.id);
+    if (existingIdx !== -1) {
+      const removed = modules[existingIdx];
+      setUndoState({
+        message: `Quitaste "${removed.name}" de los módulos.`,
+        restore: () => {
+          setModules((prev) => {
+            if (prev.some((m) => m.id === removed.id)) return prev;
+            const next = [...prev];
+            next.splice(Math.min(next.length, existingIdx), 0, removed);
+            return next;
+          });
+        },
+      });
+      setModules((prev) => prev.filter((m) => m.id !== preset.id));
+    } else {
+      setModules((prev) => [...prev, { ...preset }]);
+    }
+  };
+
+  const handleAddCustomModule = () => {
+    const clean = customModName.trim();
+    if (!clean) return;
+    const id = clean
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    if (!id) return;
+    if (!modules.some((m) => m.id === id)) {
+      setModules((prev) => [
+        ...prev,
+        {
+          id,
+          name: clean,
+          quantity: 1,
+          scaleWithPatties: false,
+          isCheddarSlices: /cheddar/i.test(clean),
+          removableByCustomer: true,
+        },
+      ]);
+    }
+    setCustomModName("");
+  };
+
+  const handleToggleModuleRemovable = (id: string) => {
+    setModules((prev) =>
+      prev.map((m) =>
+        m.id === id ? { ...m, removableByCustomer: m.removableByCustomer === false } : m
+      )
+    );
+  };
+
+  const handleRemoveModule = (modItem: ProductIngredientModule, idxInModules: number) => {
+    setUndoState({
+      message: `Quitaste el módulo "${modItem.name}".`,
+      restore: () => {
+        setModules((prev) => {
+          if (prev.some((m) => m.id === modItem.id)) return prev;
+          const next = [...prev];
+          next.splice(Math.min(next.length, idxInModules), 0, modItem);
+          return next;
+        });
+      },
+    });
+    setModules((prev) => prev.filter((m) => m.id !== modItem.id));
+  };
+
+  const handleRebuildFromDescription = () => {
+    const inferred = inferModulesFromDescription(description, true);
+    setModules(inferred);
+  };
+
+  const handleSyncDescriptionFromModules = () => {
+    const generated = buildDescriptionFromModules(bread || null, modules, includesFries);
+    if (generated) setDescription(generated);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -196,25 +315,18 @@ export function EditProductDialog({
 
   const handleRemoveVariant = (idx: number) => {
     if (variants.length <= 1) return;
+    const removed = variants[idx];
+    setUndoState({
+      message: `Eliminaste la variante "${removed.label}".`,
+      restore: () => {
+        setVariants((prev) => {
+          const next = [...prev];
+          next.splice(Math.min(next.length, idx), 0, removed);
+          return next;
+        });
+      },
+    });
     setVariants((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const handleAddExtraSupply = () => {
-    setExtraSupplies((prev) => [...prev, { name: "", quantityInput: "1" }]);
-  };
-
-  const handleUpdateExtraSupply = (
-    idx: number,
-    field: "name" | "quantityInput",
-    value: string
-  ) => {
-    setExtraSupplies((prev) =>
-      prev.map((item, i) => (i === idx ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const handleRemoveExtraSupply = (idx: number) => {
-    setExtraSupplies((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleAddComboComponent = () => {
@@ -250,10 +362,24 @@ export function EditProductDialog({
   };
 
   const handleComboItemQty = (idx: number, delta: number) => {
+    const target = comboItems[idx];
+    if (!target) return;
+    if (delta < 0 && target.quantity + delta <= 0) {
+      setUndoState({
+        message: `Quitaste "${target.name}" del combo.`,
+        restore: () => {
+          setComboItems((prev) => {
+            const next = [...prev];
+            next.splice(Math.min(next.length, idx), 0, target);
+            return next;
+          });
+        },
+      });
+      setComboItems((prev) => prev.filter((_, i) => i !== idx));
+      return;
+    }
     setComboItems((prev) =>
-      prev
-        .map((ci, i) => (i === idx ? { ...ci, quantity: ci.quantity + delta } : ci))
-        .filter((ci) => ci.quantity > 0)
+      prev.map((ci, i) => (i === idx ? { ...ci, quantity: ci.quantity + delta } : ci))
     );
   };
 
@@ -288,13 +414,6 @@ export function EditProductDialog({
     setErrorMsg(null);
 
     try {
-      const cleanExtras: ProductSupplyItem[] = extraSupplies
-        .map((eItem) => ({
-          name: eItem.name.trim(),
-          quantity: Math.max(0, Math.min(50, Math.floor(Number(eItem.quantityInput) || 0))),
-        }))
-        .filter((eItem) => eItem.name.length > 0 && eItem.quantity > 0);
-
       const res = await fetch(`/api/products/${product.id}`, {
         method: "PATCH",
         headers: {
@@ -306,8 +425,8 @@ export function EditProductDialog({
           category: isCombo ? "combos" : category,
           description: description.trim(),
           bread: isCombo ? null : bread.trim() || null,
-          trays_per_unit: traysPerUnit,
-          extra_supplies: cleanExtras,
+          includes_fries: isCombo ? null : includesFries,
+          ingredients: isCombo ? null : modules,
           variants: validVariants,
           ...(isCombo ? { combo_items: comboItems } : {}),
           ...(newImageDataUrl ? { imageDataUrl: newImageDataUrl } : {}),
@@ -346,10 +465,10 @@ export function EditProductDialog({
           <div className="flex items-center justify-between border-b border-navy-border px-5 py-4">
             <div>
               <h2 id={titleId} className="text-base font-extrabold text-[#F8FAFC]">
-                Editar {isCombo ? "combo" : "producto"}: {product.name}
+                Editar {isCombo ? "combo" : "burger / producto"}: {product.name}
               </h2>
               <p className="text-xs text-celeste-soft">
-                Definí panes, medallones por tamaño, bandejas e ingredientes para el conteo de cierre de caja.
+                Armado modular de panes, medallones, fetas de cheddar e ingredientes quitables por el cliente.
               </p>
             </div>
             <button
@@ -363,6 +482,15 @@ export function EditProductDialog({
           </div>
 
           <div className="space-y-4 overflow-y-auto px-5 py-4">
+            <UndoBanner
+              message={undoState?.message ?? null}
+              onUndo={() => {
+                undoState?.restore();
+                setUndoState(null);
+              }}
+              onDismiss={() => setUndoState(null)}
+            />
+
             {/* Identidad y foto */}
             <div className="grid gap-3 sm:grid-cols-[96px,1fr]">
               <label
@@ -428,9 +556,21 @@ export function EditProductDialog({
                 </div>
 
                 <div>
-                  <label htmlFor={descId} className="mb-1 block text-xs font-bold text-celeste-soft">
-                    Descripción / Ingredientes
-                  </label>
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                    <label htmlFor={descId} className="text-xs font-bold text-celeste-soft">
+                      Descripción en la carta
+                    </label>
+                    {!isCombo && (
+                      <button
+                        type="button"
+                        onClick={handleSyncDescriptionFromModules}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-celeste hover:underline"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Redactar desde módulos
+                      </button>
+                    )}
+                  </div>
                   <textarea
                     id={descId}
                     rows={2}
@@ -443,19 +583,34 @@ export function EditProductDialog({
               </div>
             </div>
 
-            {/* Configuración de Insumos para Cierre de Caja */}
-            <div className="space-y-3 rounded-xl border border-navy-border bg-[#071426] p-4">
-              <div className="flex items-center gap-2 border-b border-navy-border pb-2">
-                <Package className="h-4 w-4 text-celeste" />
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
-                  Insumos por unidad vendida (para cierre de caja)
-                </h3>
+            {/* Receta Modular e Insumos para Cierre de Caja */}
+            <div className="space-y-3.5 rounded-xl border border-navy-border bg-[#071426] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy-border pb-2">
+                <div className="flex items-center gap-2">
+                  <Package className="h-4 w-4 text-celeste" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
+                    {isCombo
+                      ? "Componentes incluidos en la promo"
+                      : "Receta modular (Pan, Cheddar, Papas e Ingredientes)"}
+                  </h3>
+                </div>
+
+                {!isCombo && (
+                  <button
+                    type="button"
+                    onClick={handleRebuildFromDescription}
+                    className="inline-flex items-center gap-1 rounded-lg border border-celeste/40 bg-[#0E213B] px-2.5 py-1 text-[11px] font-bold text-celeste hover:border-celeste"
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    Reconstruir desde descripción
+                  </button>
+                )}
               </div>
 
               {isCombo ? (
                 <div className="space-y-2.5">
                   <p className="text-xs text-celeste-soft">
-                    El conteo de cierre suma automáticamente los medallones, panes y bandejas de los productos que integran este combo:
+                    Al cerrar caja se contabilizan automáticamente los panes, medallones y fetas de cheddar de los platos que integran este combo:
                   </p>
 
                   <div className="grid gap-2 sm:grid-cols-[1fr,150px,auto]">
@@ -503,7 +658,7 @@ export function EditProductDialog({
                         key={`${ci.productId}-${ci.variantId}-${idx}`}
                         className="flex items-center justify-between gap-2 rounded-lg border border-navy-border bg-[#0E213B] px-3 py-2 text-xs"
                       >
-                        <span className="font-bold text-[#F8FAFC]">
+                        <span className="font-bold text-[#F8FAFC] tabular-nums">
                           {ci.quantity}x {ci.name}{" "}
                           {ci.patties > 0 && (
                             <span className="text-celeste">
@@ -541,7 +696,7 @@ export function EditProductDialog({
                   {/* Pan utilizado */}
                   <div>
                     <label htmlFor={breadId} className="mb-1.5 block text-xs font-bold text-celeste-soft">
-                      Tipo de pan (1 pan por unidad vendida)
+                      Tipo de pan (contabilizado en el cierre de caja)
                     </label>
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {STANDARD_BREAD_OPTIONS.map((option) => (
@@ -580,96 +735,164 @@ export function EditProductDialog({
                       className="w-full rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                     />
                   </div>
-                </>
-              )}
 
-              {/* Bandejas descartables por unidad */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/60 pt-3">
-                <div>
-                  <span className="block text-xs font-bold text-[#F8FAFC]">
-                    Bandejas por unidad vendida
-                  </span>
-                  <span className="text-[11px] text-celeste-soft">
-                    Ej: 1 en bandejas de papas o 0 en burgers en caja
-                  </span>
-                </div>
-                <div className="flex items-center rounded-xl border border-navy-border bg-[#0E213B]">
-                  <button
-                    type="button"
-                    onClick={() => setTraysPerUnit((n) => Math.max(0, n - 1))}
-                    aria-label="Restar bandeja"
-                    className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="w-8 text-center font-mono text-sm font-extrabold text-gold tabular-nums">
-                    {traysPerUnit}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTraysPerUnit((n) => Math.min(20, n + 1))}
-                    aria-label="Sumar bandeja"
-                    className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Insumos extra personalizados por unidad */}
-              <div className="border-t border-navy-border/60 pt-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-celeste-soft">
-                    Otros insumos a contabilizar por unidad (opcional)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleAddExtraSupply}
-                    className="inline-flex items-center gap-1 rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1 text-[11px] font-bold text-celeste hover:border-celeste"
-                  >
-                    <Plus className="h-3 w-3" />
-                    Agregar insumo
-                  </button>
-                </div>
-
-                {extraSupplies.length > 0 && (
-                  <div className="space-y-1.5">
-                    {extraSupplies.map((extra, idx) => (
-                      <div key={idx} className="grid grid-cols-[1fr,80px,auto] gap-2">
-                        <input
-                          type="text"
-                          maxLength={40}
-                          value={extra.name}
-                          onChange={(e) =>
-                            handleUpdateExtraSupply(idx, "name", e.target.value)
-                          }
-                          placeholder="Ej: Fetas cheddar, Salchicha, Bolsa..."
-                          className="rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
-                        />
-                        <input
-                          type="number"
-                          min={1}
-                          max={50}
-                          value={extra.quantityInput}
-                          onChange={(e) =>
-                            handleUpdateExtraSupply(idx, "quantityInput", e.target.value)
-                          }
-                          aria-label="Cantidad de insumo"
-                          className="rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-center font-mono text-xs font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"
-                        />
+                  {/* Fetas de cheddar por medallón + Incluye papas */}
+                  <div className="grid gap-3 border-t border-navy-border/60 pt-3 sm:grid-cols-2">
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2.5">
+                      <div>
+                        <span className="block text-xs font-bold text-[#F8FAFC]">
+                          Fetas de cheddar por medallón
+                        </span>
+                        <span className="text-[11px] text-celeste-soft">
+                          Ej: 2 en doble cheddar (Doble = 4 fetas)
+                        </span>
+                      </div>
+                      <div className="flex items-center rounded-lg border border-navy-border bg-[#071426]">
                         <button
                           type="button"
-                          onClick={() => handleRemoveExtraSupply(idx)}
-                          aria-label="Quitar insumo"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-navy-border bg-[#0E213B] text-celeste-soft hover:border-red-400/60 hover:text-red-300"
+                          onClick={() => handleSetCheddarPerPatty(cheddarPerPatty - 1)}
+                          aria-label="Restar feta de cheddar"
+                          className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="w-7 text-center font-mono text-sm font-extrabold text-gold tabular-nums">
+                          {cheddarPerPatty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleSetCheddarPerPatty(cheddarPerPatty + 1)}
+                          aria-label="Sumar feta de cheddar"
+                          className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                    ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIncludesFries((v) => !v)}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                        includesFries
+                          ? "border-emerald-400/50 bg-emerald-500/15 text-[#F8FAFC]"
+                          : "border-navy-border bg-[#0E213B] text-celeste-soft"
+                      }`}
+                    >
+                      <div>
+                        <span className="block text-xs font-bold text-[#F8FAFC]">
+                          Incluye porción de papas
+                        </span>
+                        <span className="text-[11px] text-celeste-soft">
+                          Muestra el aviso en mobile y desktop
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${
+                          includesFries
+                            ? "border-emerald-400 bg-emerald-400 text-navy-deep"
+                            : "border-navy-border bg-[#071426]"
+                        }`}
+                      >
+                        {includesFries && <Check className="h-3.5 w-3.5" />}
+                      </span>
+                    </button>
                   </div>
-                )}
-              </div>
+
+                  {/* Módulos de ingredientes propios de la burger */}
+                  <div className="space-y-2.5 border-t border-navy-border/60 pt-3">
+                    <span className="block text-xs font-bold text-celeste-soft">
+                      Módulos de ingredientes propios (tocá para activar/quitar en esta burger)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {nonCheddarPresets.map((preset) => {
+                        const active = modules.some((m) => m.id === preset.id);
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleTogglePresetModule(preset)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                              active
+                                ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                                : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
+                            }`}
+                          >
+                            {active && <Check className="h-3 w-3 text-celeste" />}
+                            {preset.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        id={customModId}
+                        type="text"
+                        maxLength={40}
+                        value={customModName}
+                        onChange={(e) => setCustomModName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddCustomModule();
+                          }
+                        }}
+                        placeholder="Otro ingrediente propio (ej: Huevo a la plancha, Rúcula...)"
+                        className="flex-1 rounded-lg border border-navy-border bg-[#0E213B] px-2.5 py-1.5 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomModule}
+                        className="inline-flex items-center gap-1 rounded-lg border border-celeste/40 bg-[#0E213B] px-3 py-1.5 text-xs font-bold text-[#F8FAFC] hover:border-celeste"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-celeste" />
+                        Sumar módulo
+                      </button>
+                    </div>
+
+                    {nonCheddarModules.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {modules.map((m, idx) => {
+                          if (m.isCheddarSlices || m.id === "cheddar") return null;
+                          const isRemovable = m.removableByCustomer !== false;
+                          return (
+                            <div
+                              key={m.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-navy-border bg-[#0E213B] px-3 py-1.5 text-xs"
+                            >
+                              <span className="font-bold text-[#F8FAFC]">{m.name}</span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleModuleRemovable(m.id)}
+                                  className={`rounded border px-2 py-0.5 text-[10px] font-bold transition ${
+                                    isRemovable
+                                      ? "border-celeste/45 bg-celeste/15 text-celeste"
+                                      : "border-navy-border bg-[#071426] text-celeste-soft"
+                                  }`}
+                                >
+                                  {isRemovable
+                                    ? "Cliente puede quitar en 1 clic"
+                                    : "Fijo en receta"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveModule(m, idx)}
+                                  aria-label={`Quitar ${m.name}`}
+                                  className="text-celeste-soft hover:text-red-300"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Variantes, Medallones Smash y Precios */}

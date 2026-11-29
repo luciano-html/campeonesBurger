@@ -261,7 +261,7 @@ export function OrderTrackingClient({
                 {order.fulfillment_type === "delivery" ? (
                   <>
                     <Truck className="h-3 w-3" />
-                    Delivery
+                    Delivery{order.delivery_zone_name ? ` · ${order.delivery_zone_name}` : ""}
                   </>
                 ) : (
                   <>
@@ -376,7 +376,9 @@ export function OrderTrackingClient({
             </div>
             {order.fulfillment_type === "delivery" && (
               <div className="flex justify-between">
-                <span>Envío Santo Tomé</span>
+                <span>
+                  Envío{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}
+                </span>
                 <span>{formatARS(order.delivery_fee)}</span>
               </div>
             )}

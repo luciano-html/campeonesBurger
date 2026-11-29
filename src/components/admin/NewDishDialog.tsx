@@ -1,9 +1,18 @@
 "use client";
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
-import { ImagePlus, Minus, Plus, X } from "lucide-react";
+import { Check, ImagePlus, Minus, Plus, Sparkles, X } from "lucide-react";
+import {
+  buildDescriptionFromModules,
+  PRESET_INGREDIENT_MODULES,
+} from "@/lib/burger-modules";
 import { STANDARD_BREAD_OPTIONS } from "@/lib/supplies";
-import type { CategoryConfig, ProductCategory, ProductVariant } from "@/types/domain";
+import type {
+  CategoryConfig,
+  ProductCategory,
+  ProductIngredientModule,
+  ProductVariant,
+} from "@/types/domain";
 
 interface NewDishDialogProps {
   open: boolean;
@@ -35,7 +44,9 @@ export function NewDishDialog({
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ProductCategory>(categories[0]?.id ?? "titulares");
   const [bread, setBread] = useState("Pan Brioche");
-  const [traysPerUnit, setTraysPerUnit] = useState(0);
+  const [includesFries, setIncludesFries] = useState(true);
+  const [cheddarPerPatty, setCheddarPerPatty] = useState(2);
+  const [selectedModuleIds, setSelectedModuleIds] = useState<string[]>([]);
   const [description, setDescription] = useState("");
   const [simplePrice, setSimplePrice] = useState("12500");
   const [doblePrice, setDoblePrice] = useState("14500");
@@ -54,7 +65,9 @@ export function NewDishDialog({
         wasOpenRef.current = true;
         setErrorMsg(null);
         if (!categories.some((c) => c.id === category)) {
-          setCategory(categories[0]?.id ?? "titulares");
+          const fallbackCat = categories[0];
+          setCategory(fallbackCat?.id ?? "titulares");
+          setIncludesFries(fallbackCat ? fallbackCat.pricing_mode === "burgers" : true);
         }
       }
       if (!dialog.open) dialog.showModal();
@@ -92,18 +105,57 @@ export function NewDishDialog({
   );
   const isSinglePrice = selectedCategory?.pricing_mode === "single";
 
+  const nonCheddarPresets = useMemo(
+    () => PRESET_INGREDIENT_MODULES.filter((p) => !p.isCheddarSlices),
+    []
+  );
+
+  const builtModules = useMemo<ProductIngredientModule[]>(() => {
+    if (isSinglePrice) return [];
+    const list: ProductIngredientModule[] = [];
+    if (cheddarPerPatty > 0) {
+      list.push({
+        id: "cheddar",
+        name: "Fetas de cheddar",
+        quantity: cheddarPerPatty,
+        scaleWithPatties: true,
+        isCheddarSlices: true,
+        removableByCustomer: true,
+      });
+    }
+    for (const preset of nonCheddarPresets) {
+      if (selectedModuleIds.includes(preset.id)) {
+        list.push({ ...preset });
+      }
+    }
+    return list;
+  }, [isSinglePrice, cheddarPerPatty, nonCheddarPresets, selectedModuleIds]);
+
   const handleCategorySelect = (nextCat: string) => {
     setCategory(nextCat);
     const catCfg = categories.find((c) => c.id === nextCat);
-    if (nextCat === "papas") {
-      setTraysPerUnit(1);
+    if (nextCat === "papas" || catCfg?.pricing_mode === "single") {
+      setIncludesFries(false);
       setBread("");
-    } else if (catCfg?.pricing_mode === "single") {
-      setTraysPerUnit(0);
     } else {
-      setTraysPerUnit(0);
+      setIncludesFries(true);
       if (!bread.trim()) setBread("Pan Brioche");
     }
+  };
+
+  const togglePreset = (id: string) => {
+    setSelectedModuleIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleGenerateDescription = () => {
+    const generated = buildDescriptionFromModules(
+      isSinglePrice ? null : bread || null,
+      builtModules,
+      includesFries
+    );
+    if (generated) setDescription(generated);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -127,7 +179,9 @@ export function NewDishDialog({
     setName("");
     setCategory(categories[0]?.id ?? "titulares");
     setBread("Pan Brioche");
-    setTraysPerUnit(0);
+    setIncludesFries(true);
+    setCheddarPerPatty(2);
+    setSelectedModuleIds([]);
     setDescription("");
     setSimplePrice("12500");
     setDoblePrice("14500");
@@ -159,6 +213,12 @@ export function NewDishDialog({
           { id: "cuadruple", label: "Cuádruple", patties: 4, price: Number(cuadruplePrice) || 0 },
         ].filter((v) => v.price > 0);
 
+    const finalDesc =
+      description.trim() ||
+      (!isSinglePrice
+        ? buildDescriptionFromModules(bread || null, builtModules, includesFries)
+        : "");
+
     try {
       const res = await fetch("/api/products", {
         method: "POST",
@@ -170,8 +230,10 @@ export function NewDishDialog({
           name: name.trim(),
           category,
           bread: isSinglePrice ? null : bread.trim() || null,
-          trays_per_unit: traysPerUnit,
-          description: description.trim(),
+          includes_fries: isSinglePrice ? false : includesFries,
+          ingredients: isSinglePrice ? [] : builtModules,
+          trays_per_unit: category === "papas" ? 1 : 0,
+          description: finalDesc,
           imageDataUrl,
           variants,
         }),
@@ -200,12 +262,12 @@ export function NewDishDialog({
       {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-lg rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
+      className="m-auto w-full max-w-xl rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
     >
       <form onSubmit={handleSubmit} className="flex max-h-[90dvh] flex-col">
         <div className="flex items-center justify-between border-b border-navy-border px-5 py-4">
           <h2 id={titleId} className="text-base font-extrabold text-[#F8FAFC]">
-            Cargar nuevo plato
+            Cargar nuevo plato modular
           </h2>
           <button
             type="button"
@@ -254,88 +316,130 @@ export function NewDishDialog({
           </div>
 
           {!isSinglePrice && (
-            <div>
-              <label htmlFor={breadId} className="mb-1.5 block text-xs font-bold text-celeste-soft">
-                Tipo de pan (para conteo de insumos)
-              </label>
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {STANDARD_BREAD_OPTIONS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => setBread(option)}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                      bread.trim().toLowerCase() === option.toLowerCase()
-                        ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
-                        : "border-navy-border bg-[#071426] text-celeste-soft hover:border-celeste/50"
-                    }`}
-                  >
-                    {option}
-                  </button>
-                ))}
+            <div className="space-y-3 rounded-xl border border-navy-border bg-[#071426] p-3.5">
+              <div>
+                <label htmlFor={breadId} className="mb-1.5 block text-xs font-bold text-celeste-soft">
+                  1. Pan de la burger (para conteo de cierre)
+                </label>
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {STANDARD_BREAD_OPTIONS.map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setBread(option)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                        bread.trim().toLowerCase() === option.toLowerCase()
+                          ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                          : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/50"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  id={breadId}
+                  type="text"
+                  value={bread}
+                  onChange={(e) => setBread(e.target.value)}
+                  placeholder="Pan Brioche / Pan Artesano Bimbo"
+                  className="w-full rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
+                />
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2">
+                  <div>
+                    <span className="block text-xs font-bold text-[#F8FAFC]">
+                      Fetas cheddar / med.
+                    </span>
+                    <span className="text-[10px] text-celeste-soft">Para cierre de caja</span>
+                  </div>
+                  <div className="flex items-center rounded-lg border border-navy-border bg-[#071426]">
+                    <button
+                      type="button"
+                      onClick={() => setCheddarPerPatty((n) => Math.max(0, n - 1))}
+                      aria-label="Restar cheddar"
+                      className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+                    >
+                      <Minus className="h-3 w-3" />
+                    </button>
+                    <span className="w-6 text-center font-mono text-xs font-extrabold text-gold tabular-nums">
+                      {cheddarPerPatty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCheddarPerPatty((n) => Math.min(8, n + 1))}
+                      aria-label="Sumar cheddar"
+                      className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
+                    >
+                      <Plus className="h-3 w-3" />
+                    </button>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setBread("")}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                    bread.trim() === ""
-                      ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
-                      : "border-navy-border bg-[#071426] text-celeste-soft hover:border-celeste/50"
+                  onClick={() => setIncludesFries((v) => !v)}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold ${
+                    includesFries
+                      ? "border-emerald-400/50 bg-emerald-500/15 text-[#F8FAFC]"
+                      : "border-navy-border bg-[#0E213B] text-celeste-soft"
                   }`}
                 >
-                  Sin pan
+                  <span>Incluye porción de papas</span>
+                  {includesFries && <Check className="h-3.5 w-3.5 text-emerald-300" />}
                 </button>
               </div>
-              <input
-                id={breadId}
-                type="text"
-                value={bread}
-                onChange={(e) => setBread(e.target.value)}
-                placeholder="Pan Brioche / Pan Artesano Bimbo"
-                className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
-              />
+
+              <div>
+                <span className="mb-1.5 block text-xs font-bold text-celeste-soft">
+                  2. Elegí los módulos propios de la burger
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {nonCheddarPresets.map((preset) => {
+                    const selected = selectedModuleIds.includes(preset.id);
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => togglePreset(preset.id)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                          selected
+                            ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
+                            : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
+                        }`}
+                      >
+                        {selected && <Check className="h-3 w-3 text-celeste" />}
+                        {preset.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5">
-            <div>
-              <span className="block text-xs font-bold text-[#F8FAFC]">
-                Bandejas descartables por unidad
-              </span>
-              <span className="text-[11px] text-celeste-soft">
-                Se suma al conteo del cierre de caja
-              </span>
-            </div>
-            <div className="flex items-center rounded-lg border border-navy-border bg-[#0E213B]">
-              <button
-                type="button"
-                onClick={() => setTraysPerUnit((n) => Math.max(0, n - 1))}
-                aria-label="Restar bandeja"
-                className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <span className="w-7 text-center font-mono text-xs font-extrabold text-gold tabular-nums">
-                {traysPerUnit}
-              </span>
-              <button
-                type="button"
-                onClick={() => setTraysPerUnit((n) => Math.min(20, n + 1))}
-                aria-label="Sumar bandeja"
-                className="flex h-8 w-8 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
           <div>
-            <label htmlFor={descId} className="mb-1 block text-xs font-bold text-celeste-soft">
-              Ingredientes / descripción
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label htmlFor={descId} className="text-xs font-bold text-celeste-soft">
+                Descripción (si la dejás vacía en burgers se arma sola con los módulos)
+              </label>
+              {!isSinglePrice && (
+                <button
+                  type="button"
+                  onClick={handleGenerateDescription}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-celeste hover:underline"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Autocompletar
+                </button>
+              )}
+            </div>
             <textarea
               id={descId}
               rows={2}
-              required
+              required={isSinglePrice}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Pan brioche, blend smash, cheddar fundido, cebolla crispy..."

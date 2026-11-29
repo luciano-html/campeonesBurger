@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState } from "react";
-import { Check, Minus, Plus, X } from "lucide-react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Check, Minus, Plus, Undo2, X } from "lucide-react";
+import {
+  doesProductIncludeFries,
+  getCustomerChipLabel,
+  getEffectiveProductModules,
+} from "@/lib/burger-modules";
 import { hasDistinctComboDescription, resolveComboComponents } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
-import type { Product, ProductVariant } from "@/types/domain";
+import type { CategoryConfig, Product, ProductVariant } from "@/types/domain";
 
 interface ProductDialogProps {
   product: Product | null;
   allProducts: Product[];
+  categories: CategoryConfig[];
   friesProducts: Product[];
   comboPapasDiscountPct: number;
   onClose: () => void;
@@ -17,12 +23,14 @@ interface ProductDialogProps {
     variant: ProductVariant;
     quantity: number;
     comment: string;
+    removedIngredients?: string[];
   }) => void;
 }
 
 export function ProductDialog({
   product,
   allProducts,
+  categories,
   friesProducts,
   comboPapasDiscountPct,
   onClose,
@@ -35,6 +43,7 @@ export function ProductDialog({
 
   const [selectedVariantId, setSelectedVariantId] = useState<string>("");
   const [selectedFriesId, setSelectedFriesId] = useState<string | null>(null);
+  const [removedIds, setRemovedIds] = useState<string[]>([]);
   const [quantity, setQuantity] = useState(1);
   const [comment, setComment] = useState("");
 
@@ -52,6 +61,7 @@ export function ProductDialog({
       initializedProductIdRef.current = product.id;
       setSelectedVariantId(product.variants[0]?.id ?? "");
       setSelectedFriesId(null);
+      setRemovedIds([]);
       setQuantity(1);
       setComment("");
     }
@@ -86,6 +96,19 @@ export function ProductDialog({
   const activeVariant =
     product?.variants.find((v) => v.id === selectedVariantId) ?? product?.variants[0] ?? null;
 
+  const includesFries = useMemo(
+    () => doesProductIncludeFries(product, categories),
+    [product, categories]
+  );
+
+  const removableModules = useMemo(
+    () =>
+      getEffectiveProductModules(product, categories).filter(
+        (m) => m.removableByCustomer !== false
+      ),
+    [product, categories]
+  );
+
   const canOfferComboFries = Boolean(
     product &&
       product.category !== "papas" &&
@@ -116,15 +139,26 @@ export function ProductDialog({
 
   const lineTotal = activeVariant ? (activeVariant.price + selectedFriesPrice) * quantity : 0;
 
+  const toggleModuleRemoved = (modId: string) => {
+    setRemovedIds((prev) =>
+      prev.includes(modId) ? prev.filter((id) => id !== modId) : [...prev, modId]
+    );
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!product || !activeVariant) return;
+
+    const removedNames = removableModules
+      .filter((m) => removedIds.includes(m.id))
+      .map((m) => getCustomerChipLabel(m));
 
     onAddToCart({
       product,
       variant: activeVariant,
       quantity,
       comment: comment.trim(),
+      removedIngredients: removedNames,
     });
 
     if (selectedFriesProduct) {
@@ -157,7 +191,7 @@ export function ProductDialog({
     >
       {product && activeVariant && (
         <form onSubmit={handleSubmit} className="flex max-h-[90dvh] flex-col">
-          <div className="relative h-56 w-full shrink-0 overflow-hidden bg-[#030914] sm:h-64">
+          <div className="relative h-52 w-full shrink-0 overflow-hidden bg-[#030914] sm:h-60">
             <img
               src={product.image_url}
               alt={product.name}
@@ -176,21 +210,30 @@ export function ProductDialog({
 
           <div className="flex-1 space-y-5 overflow-y-auto px-5 pb-4 pt-3">
             <div>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2
                   id={titleId}
                   className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]"
                 >
                   {product.name}
                 </h2>
-                {product.bread && (
-                  <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
-                    {product.bread}
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {product.bread && (
+                    <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
+                      {product.bread}
+                    </span>
+                  )}
+                  {includesFries && (
+                    <span className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
+                      Incluye porción de papas
+                    </span>
+                  )}
+                </div>
               </div>
               {showDistinctDesc && (
-                <p className="mt-2 text-sm leading-relaxed text-celeste-soft">{product.description}</p>
+                <p className="mt-2 text-sm leading-relaxed text-celeste-soft">
+                  {product.description}
+                </p>
               )}
             </div>
 
@@ -219,6 +262,11 @@ export function ProductDialog({
                           )}
                           {sub.bread && (
                             <span className="font-normal text-celeste-soft"> · {sub.bread}</span>
+                          )}
+                          {sub.patties > 0 && (
+                            <span className="ml-1.5 rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                              Incluye papas
+                            </span>
                           )}
                         </p>
                         {sub.description && (
@@ -255,7 +303,7 @@ export function ProductDialog({
                         <span className="font-display text-lg font-bold uppercase leading-none text-[#F8FAFC]">
                           {variant.label}
                         </span>
-                        <span className="mt-1 text-[11px] text-celeste-soft">
+                        <span className="mt-1 text-[11px] text-celeste-soft tabular-nums">
                           {variant.patties === 1 ? "1 medallón" : `${variant.patties} medallones`}
                         </span>
                         <span className="mt-2 text-sm font-extrabold text-gold tabular-nums">
@@ -300,17 +348,81 @@ export function ProductDialog({
               </div>
             )}
 
-            {/* Armado de Combo con Papas en 1 clic (sin bebidas) */}
-            {canOfferComboFries && (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-bold text-[#F8FAFC]">
-                  Sumá papas en combo (1 clic)
-                  {comboPapasDiscountPct > 0 ? (
-                    <span className="ml-2 rounded-md border border-gold/40 bg-gold/15 px-2 py-0.5 text-[11px] font-extrabold text-gold">
-                      -{comboPapasDiscountPct}% OFF
+            {/* Ingredientes modulares de la burger (tocá para quitar en 1 clic) */}
+            {removableModules.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[#F8FAFC]">
+                    Ingredientes de esta burger{" "}
+                    <span className="text-xs font-normal text-celeste-soft">
+                      (tocá para quitar)
                     </span>
-                  ) : null}
-                </legend>
+                  </p>
+                  {removedIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setRemovedIds([])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-gold/45 bg-gold/10 px-2 py-1 text-[11px] font-bold text-gold transition hover:bg-gold/20"
+                    >
+                      <Undo2 className="h-3 w-3" />
+                      Deshacer quitas
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {removableModules.map((m) => {
+                    const isRemoved = removedIds.includes(m.id);
+                    const label = getCustomerChipLabel(m);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        aria-pressed={!isRemoved}
+                        onClick={() => toggleModuleRemoved(m.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                          isRemoved
+                            ? "border-amber-400/55 bg-amber-500/15 text-amber-200"
+                            : "border-celeste/45 bg-celeste/15 text-[#F8FAFC] hover:border-celeste"
+                        }`}
+                      >
+                        {isRemoved ? (
+                          <>
+                            <X className="h-3.5 w-3.5 text-amber-300" />
+                            <span>Sin {label.toLowerCase()}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-celeste" />
+                            <span>{label}</span>
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Armado de Combo con otra Bandeja de Papas extra en 1 clic */}
+            {canOfferComboFries && (
+              <fieldset className="space-y-2 rounded-xl border border-navy-border bg-navy-deep/65 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <legend className="text-sm font-bold text-[#F8FAFC]">
+                    ¿Sumás otra bandeja de papas aparte?
+                    {comboPapasDiscountPct > 0 ? (
+                      <span className="ml-2 rounded-md border border-gold/40 bg-gold/15 px-2 py-0.5 text-[11px] font-extrabold text-gold">
+                        -{comboPapasDiscountPct}% OFF
+                      </span>
+                    ) : null}
+                  </legend>
+                </div>
+                <p className="text-xs leading-relaxed text-celeste-soft">
+                  {includesFries
+                    ? "Tu burger ya viene con su porción de papas. Esta opción agrega otra bandeja extra al pedido."
+                    : "Sumá una bandeja de papas a precio promocional."}
+                </p>
+
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button
                     type="button"
@@ -321,7 +433,9 @@ export function ProductDialog({
                         : "border-navy-border bg-navy-elevated/50 text-celeste-soft hover:border-celeste/45"
                     }`}
                   >
-                    <span>Solo la burger</span>
+                    <span>
+                      {includesFries ? "Con las papas que ya trae" : "Sin bandeja extra"}
+                    </span>
                     {selectedFriesId === null && <Check className="h-3.5 w-3.5 text-celeste" />}
                   </button>
 
@@ -342,7 +456,7 @@ export function ProductDialog({
                         }`}
                       >
                         <span className="min-w-0 truncate font-bold text-[#F8FAFC]">
-                          + {fries.name}
+                          + Otra porción: {fries.name}
                         </span>
                         <span className="shrink-0 text-right tabular-nums">
                           {comboPapasDiscountPct > 0 && basePrice > comboPrice && (
@@ -361,7 +475,7 @@ export function ProductDialog({
 
             <div className="space-y-1.5">
               <label htmlFor={commentId} className="block text-sm font-bold text-[#F8FAFC]">
-                Comentarios (opcional)
+                Comentarios adicionales (opcional)
               </label>
               <textarea
                 id={commentId}
@@ -372,7 +486,7 @@ export function ProductDialog({
                 placeholder={
                   comboComponents.length > 0
                     ? "Ej: Una sin cebolla, las dos bien cocidas, poco ketchup..."
-                    : "Ej: Sin cebolla, poco ketchup, bien cocida..."
+                    : "Ej: Bien cocida, poco ketchup, cortar al medio..."
                 }
                 className="w-full resize-none rounded-xl border border-navy-border bg-navy-deep/80 px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
               />

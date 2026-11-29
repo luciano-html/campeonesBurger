@@ -2,6 +2,8 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Minus, Plus, Search, Store, Trash2, Truck, X } from "lucide-react";
+import { UndoBanner } from "@/components/UndoBanner";
+import { DEFAULT_DELIVERY_ZONES } from "@/lib/burger-modules";
 import { formatComboSummary } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import type {
@@ -58,18 +60,29 @@ export function EditOrderDialog({
   const notesId = useId();
   const cashId = useId();
 
+  const zones = useMemo(
+    () =>
+      settings.delivery_zones?.length ? settings.delivery_zones : DEFAULT_DELIVERY_ZONES,
+    [settings.delivery_zones]
+  );
+
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [lines, setLines] = useState<EditableLine[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("delivery");
+  const [selectedZoneId, setSelectedZoneId] = useState<string>(zones[0]?.id ?? "centro");
   const [address, setAddress] = useState("");
   const [addressNotes, setAddressNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [cashTendered, setCashTendered] = useState("");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [removedLineSnapshot, setRemovedLineSnapshot] = useState<{
+    line: EditableLine;
+    index: number;
+  } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -86,6 +99,15 @@ export function EditOrderDialog({
       setCustomerName(order.customer_name);
       setCustomerPhone(order.customer_phone);
       setFulfillmentType(order.fulfillment_type);
+      const matchedZone =
+        (order.delivery_zone_id && zones.find((z) => z.id === order.delivery_zone_id)) ||
+        (order.delivery_zone_name &&
+          zones.find(
+            (z) => z.name.toLowerCase() === order.delivery_zone_name?.toLowerCase()
+          )) ||
+        zones.find((z) => z.price === order.delivery_fee) ||
+        zones[0];
+      setSelectedZoneId(matchedZone?.id ?? "centro");
       setAddress(order.address ?? "");
       setAddressNotes(order.address_notes ?? "");
       setPaymentMethod(order.payment_method);
@@ -99,10 +121,11 @@ export function EditOrderDialog({
       setQuery("");
       setCategoryFilter("all");
       setErrorMsg(null);
+      setRemovedLineSnapshot(null);
     }
 
     if (!dialog.open) dialog.showModal();
-  }, [order]);
+  }, [order, zones]);
 
   // Fallback obligatorio (modern-web-guidance: light-dismiss-a-dialog)
   useEffect(() => {
@@ -144,6 +167,11 @@ export function EditOrderDialog({
     });
   }, [products, categoryFilter, query]);
 
+  const selectedZone = useMemo(
+    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
+    [zones, selectedZoneId]
+  );
+
   const handleAddProduct = (product: Product, variant: ProductVariant) => {
     setErrorMsg(null);
     setLines((prev) => {
@@ -171,18 +199,38 @@ export function EditOrderDialog({
           unitPrice: variant.price,
           quantity: 1,
           comment: "",
+          removed_ingredients: null,
           combo_items: product.combo_items ?? null,
         },
       ];
     });
   };
 
-  const updateLineQty = (lineKey: string, delta: number) => {
+  const removeLineWithUndo = (line: EditableLine, index: number) => {
+    setRemovedLineSnapshot({ line, index });
+    setLines((prev) => prev.filter((l) => l.lineKey !== line.lineKey));
+  };
+
+  const updateLineQty = (line: EditableLine, index: number, delta: number) => {
+    if (delta < 0 && line.quantity + delta <= 0) {
+      removeLineWithUndo(line, index);
+      return;
+    }
     setLines((prev) =>
-      prev
-        .map((l) => (l.lineKey === lineKey ? { ...l, quantity: l.quantity + delta } : l))
-        .filter((l) => l.quantity > 0)
+      prev.map((l) => (l.lineKey === line.lineKey ? { ...l, quantity: l.quantity + delta } : l))
     );
+  };
+
+  const restoreRemovedLine = () => {
+    if (!removedLineSnapshot) return;
+    const { line, index } = removedLineSnapshot;
+    setLines((prev) => {
+      const next = [...prev];
+      const safeIndex = Math.max(0, Math.min(next.length, index));
+      next.splice(safeIndex, 0, line);
+      return next;
+    });
+    setRemovedLineSnapshot(null);
   };
 
   const updateLineComment = (lineKey: string, comment: string) => {
@@ -190,7 +238,8 @@ export function EditOrderDialog({
   };
 
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
-  const deliveryFee = fulfillmentType === "delivery" ? settings.delivery_fee : 0;
+  const deliveryFee =
+    fulfillmentType === "delivery" ? selectedZone?.price ?? settings.delivery_fee : 0;
   const total = subtotal + deliveryFee;
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
   const changeAmount = parsedCash > total ? parsedCash - total : 0;
@@ -200,6 +249,10 @@ export function EditOrderDialog({
     if (!order) return;
     if (lines.length === 0) {
       setErrorMsg("La comanda debe tener al menos un ítem.");
+      return;
+    }
+    if (!customerName.trim()) {
+      setErrorMsg("El nombre del cliente es obligatorio.");
       return;
     }
     if (fulfillmentType === "delivery" && !address.trim()) {
@@ -223,9 +276,10 @@ export function EditOrderDialog({
           "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
-          customer_name: customerName.trim() || "Mostrador",
+          customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
           fulfillment_type: fulfillmentType,
+          delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
           payment_method: paymentMethod,
@@ -269,7 +323,7 @@ export function EditOrderDialog({
                 Editar comanda <span className="font-mono text-gold">#{order.code}</span>
               </h2>
               <p className="text-xs text-celeste-soft">
-                Modificá platos, dirección, modalidad o medio de pago sin rehacer el pedido.
+                Modificá platos, zona de envío, dirección o medio de pago sin rehacer el pedido.
               </p>
             </div>
             <button
@@ -380,12 +434,23 @@ export function EditOrderDialog({
             {/* Derecha: Ítems actuales + Cliente + Entrega + Pago */}
             <div className="flex flex-col justify-between p-4 lg:overflow-y-auto">
               <div className="space-y-3.5">
-                <div>
-                  <p className="mb-1.5 text-xs font-bold text-celeste-soft">
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-celeste-soft tabular-nums">
                     Ítems en la comanda ({lines.reduce((s, l) => s + l.quantity, 0)})
                   </p>
+
+                  <UndoBanner
+                    message={
+                      removedLineSnapshot
+                        ? `Quitaste "${removedLineSnapshot.line.name}" de la comanda.`
+                        : null
+                    }
+                    onUndo={restoreRemovedLine}
+                    onDismiss={() => setRemovedLineSnapshot(null)}
+                  />
+
                   <div className="space-y-2">
-                    {lines.map((line) => (
+                    {lines.map((line, idx) => (
                       <div
                         key={line.lineKey}
                         className="rounded-xl border border-navy-border bg-[#071426] p-2.5"
@@ -412,7 +477,7 @@ export function EditOrderDialog({
                             <div className="flex items-center rounded-lg border border-navy-border bg-[#0E213B]">
                               <button
                                 type="button"
-                                onClick={() => updateLineQty(line.lineKey, -1)}
+                                onClick={() => updateLineQty(line, idx, -1)}
                                 aria-label={`Restar ${line.name}`}
                                 className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                               >
@@ -423,7 +488,7 @@ export function EditOrderDialog({
                               </span>
                               <button
                                 type="button"
-                                onClick={() => updateLineQty(line.lineKey, 1)}
+                                onClick={() => updateLineQty(line, idx, 1)}
                                 aria-label={`Sumar ${line.name}`}
                                 className="flex h-7 w-7 items-center justify-center text-celeste-soft hover:text-[#F8FAFC]"
                               >
@@ -432,7 +497,7 @@ export function EditOrderDialog({
                             </div>
                             <button
                               type="button"
-                              onClick={() => updateLineQty(line.lineKey, -line.quantity)}
+                              onClick={() => removeLineWithUndo(line, idx)}
                               aria-label={`Quitar ${line.name}`}
                               className="p-1 text-celeste-soft hover:text-red-300"
                             >
@@ -454,43 +519,74 @@ export function EditOrderDialog({
                   </div>
                 </div>
 
-                {/* Modalidad */}
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFulfillmentType("pickup")}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
-                      fulfillmentType === "pickup"
-                        ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
-                        : "border-navy-border bg-[#071426] text-celeste-soft"
-                    }`}
-                  >
-                    <Store className="h-3.5 w-3.5 text-celeste" />
-                    Mostrador / Retiro
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFulfillmentType("delivery")}
-                    className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
-                      fulfillmentType === "delivery"
-                        ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
-                        : "border-navy-border bg-[#071426] text-celeste-soft"
-                    }`}
-                  >
-                    <Truck className="h-3.5 w-3.5 text-celeste" />
-                    Delivery (+{formatARS(settings.delivery_fee)})
-                  </button>
+                {/* Modalidad y Zonas */}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFulfillmentType("pickup")}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                        fulfillmentType === "pickup"
+                          ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                          : "border-navy-border bg-[#071426] text-celeste-soft"
+                      }`}
+                    >
+                      <Store className="h-3.5 w-3.5 text-celeste" />
+                      Mostrador / Retiro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFulfillmentType("delivery")}
+                      className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+                        fulfillmentType === "delivery"
+                          ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                          : "border-navy-border bg-[#071426] text-celeste-soft"
+                      }`}
+                    >
+                      <Truck className="h-3.5 w-3.5 text-celeste" />
+                      Delivery (+{formatARS(selectedZone?.price ?? settings.delivery_fee)})
+                    </button>
+                  </div>
+
+                  {fulfillmentType === "delivery" && (
+                    <div className="rounded-xl border border-navy-border bg-[#071426] p-2.5">
+                      <p className="mb-1.5 text-[11px] font-bold text-celeste">Zona de envío</p>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {zones.map((zone) => {
+                          const selected = selectedZone?.id === zone.id;
+                          return (
+                            <button
+                              key={zone.id}
+                              type="button"
+                              onClick={() => setSelectedZoneId(zone.id)}
+                              className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition ${
+                                selected
+                                  ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
+                                  : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/45"
+                              }`}
+                            >
+                              <span className="truncate font-bold text-[#F8FAFC]">{zone.name}</span>
+                              <span className="shrink-0 font-extrabold text-gold tabular-nums">
+                                {formatARS(zone.price)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Cliente */}
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
                     <label htmlFor={nameId} className="mb-1 block text-[11px] font-bold text-celeste-soft">
-                      Cliente / Ref.
+                      Nombre del cliente <span className="text-gold">*</span>
                     </label>
                     <input
                       id={nameId}
                       type="text"
+                      required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-xs text-[#F8FAFC] focus:border-celeste focus:outline-none"
@@ -514,7 +610,7 @@ export function EditOrderDialog({
                   <div className="grid gap-2 sm:grid-cols-2">
                     <div>
                       <label htmlFor={addrId} className="mb-1 block text-[11px] font-bold text-celeste-soft">
-                        Dirección de envío
+                        Dirección de envío <span className="text-gold">*</span>
                       </label>
                       <input
                         id={addrId}
@@ -616,7 +712,7 @@ export function EditOrderDialog({
                   </button>
                   <button
                     type="submit"
-                    disabled={saving || lines.length === 0}
+                    disabled={saving || lines.length === 0 || !customerName.trim()}
                     className="flex-1 rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep hover:bg-gold-hover disabled:opacity-50 tabular-nums"
                   >
                     {saving ? "Guardando..." : `Guardar cambios · ${formatARS(total)}`}

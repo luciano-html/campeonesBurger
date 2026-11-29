@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ImagePlus, Minus, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { UndoBanner } from "@/components/UndoBanner";
 import { formatARS } from "@/lib/format";
 import type { ComboComponentItem, Product } from "@/types/domain";
 
@@ -59,6 +60,10 @@ export function NewComboDialog({
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [removedRowSnapshot, setRemovedRowSnapshot] = useState<{
+    row: DraftComboRow;
+    index: number;
+  } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -145,6 +150,13 @@ export function NewComboDialog({
   };
 
   const updateRowQty = (key: string, delta: number) => {
+    const idx = rows.findIndex((r) => r.key === key);
+    const target = idx >= 0 ? rows[idx] : null;
+    if (target && target.quantity + delta <= 0) {
+      setRemovedRowSnapshot({ row: target, index: idx });
+      setRows((prev) => prev.filter((r) => r.key !== key));
+      return;
+    }
     setRows((prev) =>
       prev
         .map((r) => (r.key === key ? { ...r, quantity: r.quantity + delta } : r))
@@ -363,6 +375,31 @@ export function NewComboDialog({
                 <Plus className="h-3.5 w-3.5" />
                 Sumar
               </button>
+            </div>
+
+            <div className="mt-3">
+              <UndoBanner
+                message={
+                  removedRowSnapshot
+                    ? `Quitaste "${removedRowSnapshot.row.product.name}" del combo.`
+                    : null
+                }
+                onUndo={() => {
+                  if (removedRowSnapshot) {
+                    setRows((prev) => {
+                      const next = [...prev];
+                      next.splice(
+                        Math.min(next.length, removedRowSnapshot.index),
+                        0,
+                        removedRowSnapshot.row
+                      );
+                      return next;
+                    });
+                    setRemovedRowSnapshot(null);
+                  }
+                }}
+                onDismiss={() => setRemovedRowSnapshot(null)}
+              />
             </div>
 
             {rows.length > 0 && (

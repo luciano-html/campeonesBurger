@@ -7,6 +7,7 @@ import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ProductDialog } from "@/components/store/ProductDialog";
 import { useAppState } from "@/hooks/useAppState";
+import { doesProductIncludeFries } from "@/lib/burger-modules";
 import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
@@ -32,7 +33,7 @@ function normalizeCartComboFries(items: CartItem[]): CartItem[] {
     if (!regularVariant) return item;
     return {
       ...item,
-      key: `${item.product.id}__${regularVariant.id}__${item.comment}`,
+      key: `${item.product.id}__${regularVariant.id}____${item.comment}`,
       variant: regularVariant,
     };
   });
@@ -64,6 +65,13 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     [productsByCategory]
   );
 
+  const minDeliveryFee = useMemo(() => {
+    if (settings.delivery_zones?.length) {
+      return Math.min(...settings.delivery_zones.map((z) => z.price));
+    }
+    return settings.delivery_fee;
+  }, [settings.delivery_zones, settings.delivery_fee]);
+
   const filterCategories = useMemo(
     () =>
       (settings.categories ?? []).filter(
@@ -83,19 +91,26 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     variant,
     quantity,
     comment,
+    removedIngredients,
   }: {
     product: Product;
     variant: ProductVariant;
     quantity: number;
     comment: string;
+    removedIngredients?: string[];
   }) => {
-    const key = `${product.id}__${variant.id}__${comment}`;
+    const cleanRemoved = removedIngredients?.length ? [...removedIngredients] : [];
+    const removedKey = cleanRemoved.slice().sort().join("|");
+    const key = `${product.id}__${variant.id}__${removedKey}__${comment}`;
     setCart((prev) => {
       const existing = prev.find((i) => i.key === key);
       if (existing) {
         return prev.map((i) => (i.key === key ? { ...i, quantity: i.quantity + quantity } : i));
       }
-      return [...prev, { key, product, variant, quantity, comment }];
+      return [
+        ...prev,
+        { key, product, variant, quantity, comment, removedIngredients: cleanRemoved },
+      ];
     });
   };
 
@@ -111,6 +126,23 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
   const handleRemoveItem = (key: string) => {
     setCart((prev) => normalizeCartComboFries(prev.filter((item) => item.key !== key)));
+  };
+
+  const handleRestoreItem = (restoredItem: CartItem, index: number) => {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.key === restoredItem.key);
+      if (existing) {
+        return prev.map((i) =>
+          i.key === restoredItem.key
+            ? { ...i, quantity: i.quantity + restoredItem.quantity }
+            : i
+        );
+      }
+      const next = [...prev];
+      const safeIndex = Math.max(0, Math.min(next.length, index));
+      next.splice(safeIndex, 0, restoredItem);
+      return next;
+    });
   };
 
   const handleOrderCreated = (order: Order) => {
@@ -187,6 +219,9 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 const combo = combos[0];
                 const v = combo.variants[0];
                 const comboSummary = formatComboSummary(combo.combo_items, 1, products);
+                const comboHasBurgers = Boolean(
+                  combo.combo_items?.some((sub) => sub.patties > 0)
+                );
                 const showDistinctDesc = hasDistinctComboDescription(
                   combo.description,
                   combo.combo_items,
@@ -215,9 +250,16 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
                       <div className="flex flex-col justify-between p-4 sm:p-5">
                         <div>
-                          <h3 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                            {combo.name}
-                          </h3>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                              {combo.name}
+                            </h3>
+                            {comboHasBurgers && (
+                              <span className="rounded-md border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+                                Cada burger incluye papas
+                              </span>
+                            )}
+                          </div>
                           {showDistinctDesc && (
                             <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
                               {combo.description}
@@ -271,6 +313,9 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 {combos.map((combo) => {
                   const v = combo.variants[0];
                   const comboSummary = formatComboSummary(combo.combo_items, 1, products);
+                  const comboHasBurgers = Boolean(
+                    combo.combo_items?.some((sub) => sub.patties > 0)
+                  );
                   const showDistinctDesc = hasDistinctComboDescription(
                     combo.description,
                     combo.combo_items,
@@ -302,6 +347,11 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                           <h3 className="font-display text-2xl font-extrabold uppercase leading-none text-[#F8FAFC]">
                             {combo.name}
                           </h3>
+                          {comboHasBurgers && (
+                            <span className="mt-1 inline-block rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                              Cada burger incluye papas
+                            </span>
+                          )}
                           {showDistinctDesc && (
                             <p className="mt-1.5 text-xs leading-relaxed text-celeste-soft">
                               {combo.description}
@@ -357,84 +407,97 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         {/* Destacado Refuerzo del Mes */}
         {featuredRefuerzo && (
           <section id="refuerzos" className="scroll-mt-24 space-y-3">
-            {refuerzos.map((refuerzo, index) => (
-              <div
-                key={refuerzo.id}
-                className="overflow-hidden rounded-2xl border border-celeste/35 bg-navy-surface shadow-xl"
-              >
-                <div className="grid sm:grid-cols-[240px,1fr]">
-                  <div className="relative h-52 w-full bg-[#030914] sm:h-full">
-                    <img
-                      src={refuerzo.image_url}
-                      alt={refuerzo.name}
-                      className="h-full w-full object-cover object-center"
-                    />
-                    <span className="absolute left-3 top-3 rounded-lg bg-gold px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-navy-deep">
-                      Refuerzo del Mes
-                    </span>
-                  </div>
-
-                  <div className="flex flex-col justify-between p-4 sm:p-5">
-                    <div>
-                      <div className="flex flex-wrap items-baseline justify-between gap-2">
-                        {index === 0 ? (
-                          <h1 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                            {refuerzo.name}
-                          </h1>
-                        ) : (
-                          <h2 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                            {refuerzo.name}
-                          </h2>
-                        )}
-                        {refuerzo.bread && (
-                          <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
-                            {refuerzo.bread}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
-                        {refuerzo.description}
-                      </p>
+            {refuerzos.map((refuerzo, index) => {
+              const refuerzoIncludesFries = doesProductIncludeFries(
+                refuerzo,
+                settings.categories
+              );
+              return (
+                <div
+                  key={refuerzo.id}
+                  className="overflow-hidden rounded-2xl border border-celeste/35 bg-navy-surface shadow-xl"
+                >
+                  <div className="grid sm:grid-cols-[240px,1fr]">
+                    <div className="relative h-52 w-full bg-[#030914] sm:h-full">
+                      <img
+                        src={refuerzo.image_url}
+                        alt={refuerzo.name}
+                        className="h-full w-full object-cover object-center"
+                      />
+                      <span className="absolute left-3 top-3 rounded-lg bg-gold px-2.5 py-1 text-xs font-extrabold uppercase tracking-wide text-navy-deep">
+                        Refuerzo del Mes
+                      </span>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/80 pt-3">
-                      <div className="flex items-baseline gap-2 tabular-nums">
-                        <span className="text-2xl font-extrabold text-gold">
-                          {formatARS(refuerzo.variants[0]?.price ?? 0)}
-                        </span>
-                        {refuerzo.variants[0]?.compareAtPrice && (
-                          <span className="text-sm text-celeste-soft/75 line-through">
-                            {formatARS(refuerzo.variants[0].compareAtPrice)}
-                          </span>
-                        )}
+                    <div className="flex flex-col justify-between p-4 sm:p-5">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          {index === 0 ? (
+                            <h1 className="font-display text-4xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                              {refuerzo.name}
+                            </h1>
+                          ) : (
+                            <h2 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                              {refuerzo.name}
+                            </h2>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {refuerzo.bread && (
+                              <span className="rounded-md border border-celeste/35 bg-celeste/10 px-2.5 py-0.5 text-xs font-semibold text-celeste">
+                                {refuerzo.bread}
+                              </span>
+                            )}
+                            {refuerzoIncludesFries && (
+                              <span className="rounded-md border border-emerald-400/35 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
+                                Incluye papas
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <p className="mt-2.5 text-sm leading-relaxed text-celeste-soft">
+                          {refuerzo.description}
+                        </p>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!refuerzo.is_available || !settings.is_open}
-                        onClick={() => setSelectedProduct(refuerzo)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
-                      >
-                        {!settings.is_open ? (
-                          "Local cerrado"
-                        ) : refuerzo.is_available ? (
-                          <>
-                            <Plus className="h-4 w-4" />
-                            Pedir Refuerzo
-                          </>
-                        ) : (
-                          "Agotado hoy"
-                        )}
-                      </button>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-navy-border/80 pt-3">
+                        <div className="flex items-baseline gap-2 tabular-nums">
+                          <span className="text-2xl font-extrabold text-gold">
+                            {formatARS(refuerzo.variants[0]?.price ?? 0)}
+                          </span>
+                          {refuerzo.variants[0]?.compareAtPrice && (
+                            <span className="text-sm text-celeste-soft/75 line-through">
+                              {formatARS(refuerzo.variants[0].compareAtPrice)}
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!refuerzo.is_available || !settings.is_open}
+                          onClick={() => setSelectedProduct(refuerzo)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
+                        >
+                          {!settings.is_open ? (
+                            "Local cerrado"
+                          ) : refuerzo.is_available ? (
+                            <>
+                              <Plus className="h-4 w-4" />
+                              Pedir Refuerzo
+                            </>
+                          ) : (
+                            "Agotado hoy"
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         )}
 
-        {/* Navegación rápida por categoría (sin Refuerzos) */}
+        {/* Navegación rápida por categoría */}
         {(combos.length > 0 || filterCategories.length > 0) && (
           <nav
             aria-label="Categorías del menú"
@@ -467,7 +530,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 );
               })}
               <span className="ml-auto hidden shrink-0 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
-                Delivery Santo Tomé {formatARS(settings.delivery_fee)} · Retiro gratis
+                Envío por zona desde {formatARS(minDeliveryFee)} · Retiro gratis
               </span>
             </div>
           </nav>
@@ -480,13 +543,13 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
           return (
             <section key={cat.id} id={cat.id} className="mt-7 scroll-mt-32">
-              <div className="mb-4 flex items-baseline justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
                   {getCategoryTitle(cat)}
                 </h2>
                 {isBurgersMode && (
                   <span className="text-xs font-semibold text-celeste">
-                    Simple · Doble · Triple · Cuádruple
+                    Simple a Cuádruple · Todas vienen con papas
                   </span>
                 )}
               </div>
@@ -496,6 +559,11 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                   {items.map((burger) => {
                     const lowestPrice = Math.min(...burger.variants.map((v) => v.price));
                     const lowestCompare = burger.variants[0]?.compareAtPrice;
+                    const burgerIncludesFries = doesProductIncludeFries(
+                      burger,
+                      settings.categories
+                    );
+
                     return (
                       <article
                         key={burger.id}
@@ -521,11 +589,16 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                                 {burger.name}
                               </h3>
                             </div>
-                            {burger.bread && (
-                              <p className="mt-1 text-[11px] font-semibold text-celeste">
-                                {burger.bread}
-                              </p>
-                            )}
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                              {burger.bread && (
+                                <span className="text-celeste">{burger.bread}</span>
+                              )}
+                              {burgerIncludesFries && (
+                                <span className="rounded border border-emerald-400/35 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                                  Incluye papas
+                                </span>
+                              )}
+                            </div>
                             <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-celeste-soft">
                               {burger.description}
                             </p>
@@ -645,10 +718,10 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           );
         })}
 
-        <footer className="mt-12 border-t border-navy-border pt-6 text-center text-xs text-celeste-soft">
+        <footer className="mt-12 border-t border-navy-border pt-6 text-center text-xs text-celeste-soft tabular-nums">
           <p className="font-bold text-[#F8FAFC]">Campeones Burger · Santo Tomé, Santa Fe</p>
           <p className="mt-1">
-            {settings.schedule_label} · Envío fijo Santo Tomé {formatARS(settings.delivery_fee)}
+            {settings.schedule_label} · Envío por zona desde {formatARS(minDeliveryFee)}
           </p>
         </footer>
       </main>
@@ -681,6 +754,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
       <ProductDialog
         product={selectedProduct}
         allProducts={products}
+        categories={settings.categories}
         friesProducts={availableFries}
         comboPapasDiscountPct={settings.combo_papas_discount_pct ?? 10}
         onClose={() => setSelectedProduct(null)}
@@ -693,6 +767,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         cart={cart}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
+        onRestoreItem={handleRestoreItem}
         settings={settings}
         onOrderCreated={handleOrderCreated}
       />

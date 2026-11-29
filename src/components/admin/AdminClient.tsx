@@ -33,6 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
+import { UndoBanner } from "@/components/UndoBanner";
 import { EarningsPanel } from "@/components/admin/EarningsPanel";
 import { EditOrderDialog } from "@/components/admin/EditOrderDialog";
 import { EditProductDialog } from "@/components/admin/EditProductDialog";
@@ -41,14 +42,24 @@ import { NewDishDialog } from "@/components/admin/NewDishDialog";
 import { PosOrderDialog } from "@/components/admin/PosOrderDialog";
 import { ThermalTicketDialog } from "@/components/admin/ThermalTicketDialog";
 import { useAppState } from "@/hooks/useAppState";
+import {
+  DEFAULT_DELIVERY_ZONES,
+  doesProductIncludeFries,
+  getEffectiveProductModules,
+} from "@/lib/burger-modules";
 import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
-import { calculateSuppliesSummary, getEffectiveTraysPerUnit, getOrderTotalPatties } from "@/lib/supplies";
+import {
+  buildItemsSummaryFromOrders,
+  calculateSuppliesSummary,
+  getOrderTotalPatties,
+} from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
   CategoryConfig,
   CategoryPricingMode,
+  DeliveryZone,
   Order,
   OrderStatus,
   Product,
@@ -57,6 +68,12 @@ import type {
 
 interface AdminClientProps {
   initialState: AppStateSnapshot;
+}
+
+interface DraftDeliveryZone {
+  id: string;
+  name: string;
+  priceInput: string;
 }
 
 const PIN_SESSION_KEY = "cb_admin_pin_v1";
@@ -87,6 +104,23 @@ function playNewOrderChime() {
   }
 }
 
+function sortOrdersOldestFirst(list: Order[]): Order[] {
+  return [...list].sort((a, b) => {
+    const diff = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    if (diff !== 0) return diff;
+    return a.code.localeCompare(b.code, undefined, { numeric: true });
+  });
+}
+
+function toDraftZones(zones?: DeliveryZone[] | null): DraftDeliveryZone[] {
+  const source = zones?.length ? zones : DEFAULT_DELIVERY_ZONES;
+  return source.map((z) => ({
+    id: z.id,
+    name: z.name,
+    priceInput: String(z.price),
+  }));
+}
+
 export function AdminClient({ initialState }: AdminClientProps) {
   const { state, setState, refresh } = useAppState(initialState);
   const { settings, products, orders, cash_closures, mode } = state;
@@ -109,16 +143,15 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [ticketOrder, setTicketOrder] = useState<Order | null>(null);
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<Order | null>(null);
+  const [deletedOrderUndo, setDeletedOrderUndo] = useState<Order | null>(null);
   const [busyOrderCode, setBusyOrderCode] = useState<string | null>(null);
   const [closeCashOpen, setCloseCashOpen] = useState(false);
   const [posOpen, setPosOpen] = useState(false);
 
-  // Registro de órdenes conocidas: evita sonar en cargas del gestor o retrocesos desde plancha
   const seenOrderIdsRef = useRef<Set<string>>(new Set(initialState.orders.map((o) => o.id)));
 
-  // Estado local del formulario de configuración (no pisar ediciones locales en curso)
+  // Estado local del formulario de configuración
   const settingsDirtyRef = useRef(false);
-  const [deliveryFeeInput, setDeliveryFeeInput] = useState(String(settings.delivery_fee));
   const [comboPapasPctInput, setComboPapasPctInput] = useState(
     String(settings.combo_papas_discount_pct ?? 10)
   );
@@ -132,12 +165,31 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
-  // Estado para gestor de categorías
+  // Estado para gestor de Zonas de Envío
+  const zonesDirtyRef = useRef(false);
+  const [zonesDraft, setZonesDraft] = useState<DraftDeliveryZone[]>(() =>
+    toDraftZones(settings.delivery_zones)
+  );
+  const [newZoneName, setNewZoneName] = useState("");
+  const [newZonePrice, setNewZonePrice] = useState("");
+  const [zonesBusy, setZonesBusy] = useState(false);
+  const [zonesSaved, setZonesSaved] = useState(false);
+  const [zonesError, setZonesError] = useState<string | null>(null);
+  const [deletedZoneUndo, setDeletedZoneUndo] = useState<{
+    zone: DraftDeliveryZone;
+    index: number;
+  } | null>(null);
+
+  // Estado para gestor de Categorías
   const [newCatName, setNewCatName] = useState("");
   const [newCatMode, setNewCatMode] = useState<CategoryPricingMode>("single");
   const [catBusy, setCatBusy] = useState(false);
   const [catError, setCatError] = useState<string | null>(null);
   const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
+  const [deletedCatUndo, setDeletedCatUndo] = useState<{
+    name: string;
+    snapshot: CategoryConfig[];
+  } | null>(null);
 
   const handleUnauthorized = () => {
     try {
@@ -214,12 +266,12 @@ export function AdminClient({ initialState }: AdminClientProps) {
   useEffect(() => {
     if (activeTab !== "settings") {
       settingsDirtyRef.current = false;
+      zonesDirtyRef.current = false;
     }
   }, [activeTab]);
 
   useEffect(() => {
     if (settingsDirtyRef.current) return;
-    setDeliveryFeeInput(String(settings.delivery_fee));
     setComboPapasPctInput(String(settings.combo_papas_discount_pct ?? 10));
     setWhatsappInput(settings.whatsapp_number);
     setAliasInput(settings.transfer_alias);
@@ -228,7 +280,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setScheduleInput(settings.schedule_label);
     setClosedMessageInput(settings.closed_message);
   }, [
-    settings.delivery_fee,
     settings.combo_papas_discount_pct,
     settings.whatsapp_number,
     settings.transfer_alias,
@@ -237,6 +288,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
     settings.schedule_label,
     settings.closed_message,
   ]);
+
+  useEffect(() => {
+    if (zonesDirtyRef.current) return;
+    setZonesDraft(toDraftZones(settings.delivery_zones));
+  }, [settings.delivery_zones]);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,11 +392,154 @@ export function AdminClient({ initialState }: AdminClientProps) {
     }
   };
 
+  const handleUndoDeleteOrder = async () => {
+    if (!deletedOrderUndo) return;
+    const toRestore = deletedOrderUndo;
+    setDeletedOrderUndo(null);
+    const res = await fetch("/api/orders/restore", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
+      body: JSON.stringify({ order: toRestore }),
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    if (res.ok) {
+      await refresh();
+    }
+  };
+
+  const persistZonesList = async (draftList: DraftDeliveryZone[]) => {
+    const cleanZones: DeliveryZone[] = draftList
+      .map((z) => ({
+        id: z.id,
+        name: z.name.trim(),
+        price: Math.max(0, Math.round(Number(z.priceInput) || 0)),
+      }))
+      .filter((z) => z.name.length > 0);
+
+    if (cleanZones.length === 0) {
+      setZonesError("Dejá al menos una zona de envío activa.");
+      return false;
+    }
+
+    setZonesBusy(true);
+    setZonesError(null);
+    setZonesSaved(false);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
+        body: JSON.stringify({
+          delivery_zones: cleanZones,
+          delivery_fee: cleanZones[0].price,
+        }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return false;
+      }
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "No se pudieron guardar las zonas.");
+      }
+      zonesDirtyRef.current = false;
+      setZonesSaved(true);
+      await refresh();
+      window.setTimeout(() => setZonesSaved(false), 2500);
+      return true;
+    } catch (err) {
+      setZonesError(err instanceof Error ? err.message : "Error guardando zonas.");
+      return false;
+    } finally {
+      setZonesBusy(false);
+    }
+  };
+
+  const handleUpdateZoneField = (
+    idx: number,
+    field: "name" | "priceInput",
+    value: string
+  ) => {
+    zonesDirtyRef.current = true;
+    setZonesDraft((prev) =>
+      prev.map((z, i) => (i === idx ? { ...z, [field]: value } : z))
+    );
+  };
+
+  const handleMoveZone = (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= zonesDraft.length) return;
+    zonesDirtyRef.current = true;
+    setZonesDraft((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const handleRemoveZone = (idx: number) => {
+    if (zonesDraft.length <= 1) return;
+    const removed = zonesDraft[idx];
+    zonesDirtyRef.current = true;
+    setDeletedZoneUndo({ zone: removed, index: idx });
+    setZonesDraft((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleUndoDeleteZone = () => {
+    if (!deletedZoneUndo) return;
+    zonesDirtyRef.current = true;
+    const { zone, index } = deletedZoneUndo;
+    setZonesDraft((prev) => {
+      const next = [...prev];
+      next.splice(Math.min(next.length, index), 0, zone);
+      return next;
+    });
+    setDeletedZoneUndo(null);
+  };
+
+  const handleAddZone = () => {
+    const cleanName = newZoneName.trim();
+    if (!cleanName) return;
+    const price = Math.max(0, Math.round(Number(newZonePrice) || 0));
+    const slug =
+      cleanName
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "zona";
+    const id = `${slug}-${Date.now().toString().slice(-3)}`;
+
+    zonesDirtyRef.current = true;
+    const nextList = [...zonesDraft, { id, name: cleanName, priceInput: String(price) }];
+    setZonesDraft(nextList);
+    setNewZoneName("");
+    setNewZonePrice("");
+    void persistZonesList(nextList);
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSettingsError(null);
     setSettingsSaved(false);
     const trimmedNewPin = pinConfigInput.trim();
+    const cleanZones: DeliveryZone[] = zonesDraft
+      .map((z) => ({
+        id: z.id,
+        name: z.name.trim(),
+        price: Math.max(0, Math.round(Number(z.priceInput) || 0)),
+      }))
+      .filter((z) => z.name.length > 0);
+
     const res = await fetch("/api/settings", {
       method: "PATCH",
       headers: {
@@ -348,7 +547,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
         "x-admin-pin": adminPin,
       },
       body: JSON.stringify({
-        delivery_fee: Number(deliveryFeeInput) || 0,
+        ...(cleanZones.length > 0
+          ? { delivery_zones: cleanZones, delivery_fee: cleanZones[0].price }
+          : {}),
         combo_papas_discount_pct: Math.max(0, Math.min(90, Number(comboPapasPctInput) || 0)),
         whatsapp_number: whatsappInput,
         transfer_alias: aliasInput,
@@ -378,6 +579,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       }
     }
     settingsDirtyRef.current = false;
+    zonesDirtyRef.current = false;
     setSettingsSaved(true);
     void refresh();
     window.setTimeout(() => setSettingsSaved(false), 2500);
@@ -454,6 +656,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
   };
 
   const handleDeleteCategory = async (catId: string) => {
+    const targetCat = categories.find((c) => c.id === catId);
+    const snapshot = categories.map((c) => ({ ...c }));
     setCatBusy(true);
     setCatError(null);
     try {
@@ -472,9 +676,38 @@ export function AdminClient({ initialState }: AdminClientProps) {
         throw new Error(data.error || "No se pudo eliminar la categoría.");
       }
       setConfirmDeleteCatId(null);
+      if (targetCat) {
+        setDeletedCatUndo({ name: targetCat.name, snapshot });
+      }
       await refresh();
     } catch (err) {
       setCatError(err instanceof Error ? err.message : "Error eliminando categoría.");
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleUndoDeleteCategory = async () => {
+    if (!deletedCatUndo) return;
+    const { snapshot } = deletedCatUndo;
+    setDeletedCatUndo(null);
+    setCatBusy(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-pin": adminPin,
+        },
+        body: JSON.stringify({ categories: snapshot }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (res.ok) {
+        await refresh();
+      }
     } finally {
       setCatBusy(false);
     }
@@ -488,7 +721,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
         o.code.toLowerCase().includes(q) ||
         o.customer_name.toLowerCase().includes(q) ||
         o.customer_phone.toLowerCase().includes(q) ||
-        (o.address && o.address.toLowerCase().includes(q))
+        (o.address && o.address.toLowerCase().includes(q)) ||
+        (o.delivery_zone_name && o.delivery_zone_name.toLowerCase().includes(q))
     );
   }, [orders, searchQuery]);
 
@@ -497,18 +731,42 @@ export function AdminClient({ initialState }: AdminClientProps) {
     [orders]
   );
 
-  const pendingOrders = filteredOrders.filter((o) => o.status === "pending_wsp");
-  const preparingOrders = filteredOrders.filter((o) => o.status === "preparing");
+  // Numeración FIFO real (#1, #2, #3...) sobre todas las órdenes en Pendiente
+  const pendingQueueMap = useMemo(() => {
+    const allPendingSorted = sortOrdersOldestFirst(
+      orders.filter((o) => o.status === "pending_wsp")
+    );
+    return new Map(allPendingSorted.map((o, idx) => [o.id, idx + 1]));
+  }, [orders]);
+
+  const pendingOrders = useMemo(
+    () => sortOrdersOldestFirst(filteredOrders.filter((o) => o.status === "pending_wsp")),
+    [filteredOrders]
+  );
+  const preparingOrders = useMemo(
+    () => sortOrdersOldestFirst(filteredOrders.filter((o) => o.status === "preparing")),
+    [filteredOrders]
+  );
   const preparingPatties = useMemo(
     () => preparingOrders.reduce((sum, o) => sum + getOrderTotalPatties(o), 0),
     [preparingOrders]
   );
-  const deliveringOrders = filteredOrders.filter((o) => o.status === "delivering");
+  const deliveringOrders = useMemo(
+    () => sortOrdersOldestFirst(filteredOrders.filter((o) => o.status === "delivering")),
+    [filteredOrders]
+  );
   const completedOrders = filteredOrders.filter((o) => o.status === "completed" && !o.closure_id);
   const unclosedDeliveredOrders = orders.filter(
     (o) => o.status === "completed" && !o.closure_id
   );
   const unclosedTotal = unclosedDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+
+  const minZonePrice = useMemo(() => {
+    if (settings.delivery_zones?.length) {
+      return Math.min(...settings.delivery_zones.map((z) => z.price));
+    }
+    return settings.delivery_fee;
+  }, [settings.delivery_zones, settings.delivery_fee]);
 
   if (checkingSession) {
     return (
@@ -593,7 +851,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 </span>
               </div>
               <p className="text-xs text-celeste-soft tabular-nums">
-                Envío Santo Tomé: {formatARS(settings.delivery_fee)} · {settings.pickup_address}
+                Envíos por zona desde {formatARS(minZonePrice)} · {settings.pickup_address}
               </p>
             </div>
           </div>
@@ -650,157 +908,162 @@ export function AdminClient({ initialState }: AdminClientProps) {
           </div>
         </div>
 
-        {/* Navegación por secciones */}
-        <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-3 border-t border-navy-border/60 px-4">
-          <nav aria-label="Secciones de gestión" className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab("orders")}
-              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
-                activeTab === "orders"
-                  ? "border-gold text-[#F8FAFC]"
-                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
-              }`}
-            >
-              <ChefHat className="h-3.5 w-3.5" />
-              Pedidos ({activeOrdersCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("menu")}
-              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
-                activeTab === "menu"
-                  ? "border-gold text-[#F8FAFC]"
-                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
-              }`}
-            >
-              <UtensilsCrossed className="h-3.5 w-3.5" />
-              Carta y Precios
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("earnings")}
-              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
-                activeTab === "earnings"
-                  ? "border-gold text-[#F8FAFC]"
-                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
-              }`}
-            >
-              <TrendingUp className="h-3.5 w-3.5" />
-              Ganancias
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("settings")}
-              className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
-                activeTab === "settings"
-                  ? "border-gold text-[#F8FAFC]"
-                  : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
-              }`}
-            >
-              <Settings className="h-3.5 w-3.5" />
-              Configuración
-            </button>
-          </nav>
-
-          {activeTab === "orders" && (
-            <div className="flex items-center gap-2 py-1.5">
-              <div className="relative hidden w-56 sm:block">
-                <Search className="pointer-events-none absolute left-3 top-2 h-3.5 w-3.5 text-celeste-soft" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar #CB, cliente o calle..."
-                  className="w-full rounded-lg border border-navy-border bg-[#071426] py-1.5 pl-8 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
-                />
-              </div>
+        {/* Navegación por secciones: Ganancias y Configuración alineadas a la derecha */}
+        <div className="mx-auto max-w-[1520px] border-t border-navy-border/60 px-4">
+          <nav
+            aria-label="Secciones de gestión"
+            className="flex w-full flex-wrap items-center gap-1"
+          >
+            <div className="flex flex-wrap items-center gap-1">
               <button
                 type="button"
-                onClick={() => setPosOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-gold px-3 py-1.5 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
+                onClick={() => setActiveTab("orders")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition tabular-nums ${
+                  activeTab === "orders"
+                    ? "border-gold text-[#F8FAFC]"
+                    : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+                }`}
               >
-                <Plus className="h-3.5 w-3.5" />
-                Pedido mostrador
+                <ChefHat className="h-3.5 w-3.5" />
+                Pedidos ({activeOrdersCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("menu")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                  activeTab === "menu"
+                    ? "border-gold text-[#F8FAFC]"
+                    : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+                }`}
+              >
+                <UtensilsCrossed className="h-3.5 w-3.5" />
+                Carta y Precios
               </button>
             </div>
-          )}
+
+            <div className="ml-auto flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveTab("earnings")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                  activeTab === "earnings"
+                    ? "border-gold text-[#F8FAFC]"
+                    : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+                }`}
+              >
+                <TrendingUp className="h-3.5 w-3.5" />
+                Ganancias
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("settings")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
+                  activeTab === "settings"
+                    ? "border-gold text-[#F8FAFC]"
+                    : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Configuración
+              </button>
+            </div>
+          </nav>
         </div>
       </header>
 
       <main className="mx-auto max-w-[1520px] px-4 py-5">
         {activeTab === "orders" && (
           <div className="space-y-4">
-            {/* Buscador en mobile + selector de columna */}
-            <div className="space-y-3 lg:hidden">
-              <div className="relative sm:hidden">
+            {/* Barra operativa de Pedidos (buscador + pedido mostrador) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-celeste-soft" />
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar código #CB, nombre o calle..."
-                  className="w-full rounded-xl border border-navy-border bg-[#0E213B] py-2 pl-9 pr-3 text-sm text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
+                  placeholder="Buscar #CB, cliente, zona o calle..."
+                  className="w-full rounded-xl border border-navy-border bg-[#0E213B] py-2 pl-9 pr-3 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60 focus:border-celeste focus:outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-4 gap-1 rounded-xl border border-navy-border bg-[#0E213B] p-1">
-                <button
-                  type="button"
-                  onClick={() => setMobileColumn("pending_wsp")}
-                  className={`rounded-lg py-2 text-[11px] font-bold ${
-                    mobileColumn === "pending_wsp"
-                      ? "bg-amber-400 text-navy-deep"
-                      : "text-celeste-soft"
-                  }`}
-                >
-                  Pend. ({pendingOrders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileColumn("preparing")}
-                  className={`rounded-lg py-2 text-[11px] font-bold ${
-                    mobileColumn === "preparing"
-                      ? "bg-celeste text-navy-deep"
-                      : "text-celeste-soft"
-                  }`}
-                >
-                  Cocina ({preparingOrders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileColumn("delivering")}
-                  className={`rounded-lg py-2 text-[11px] font-bold ${
-                    mobileColumn === "delivering"
-                      ? "bg-sky-300 text-navy-deep"
-                      : "text-celeste-soft"
-                  }`}
-                >
-                  Reparto ({deliveringOrders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMobileColumn("completed")}
-                  className={`rounded-lg py-2 text-[11px] font-bold ${
-                    mobileColumn === "completed"
-                      ? "bg-emerald-400 text-navy-deep"
-                      : "text-celeste-soft"
-                  }`}
-                >
-                  Entreg. ({completedOrders.length})
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPosOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-gold px-4 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover"
+              >
+                <Plus className="h-4 w-4" />
+                Pedido mostrador
+              </button>
+            </div>
+
+            <UndoBanner
+              message={
+                deletedOrderUndo
+                  ? `Eliminaste la comanda #${deletedOrderUndo.code} (${deletedOrderUndo.customer_name}).`
+                  : null
+              }
+              onUndo={() => void handleUndoDeleteOrder()}
+              onDismiss={() => setDeletedOrderUndo(null)}
+            />
+
+            {/* Selector mobile de columna */}
+            <div className="grid grid-cols-4 gap-1 rounded-xl border border-navy-border bg-[#0E213B] p-1 lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileColumn("pending_wsp")}
+                className={`rounded-lg py-2 text-[11px] font-bold tabular-nums ${
+                  mobileColumn === "pending_wsp"
+                    ? "bg-amber-400 text-navy-deep"
+                    : "text-celeste-soft"
+                }`}
+              >
+                Pend. ({pendingOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileColumn("preparing")}
+                className={`rounded-lg py-2 text-[11px] font-bold tabular-nums ${
+                  mobileColumn === "preparing"
+                    ? "bg-celeste text-navy-deep"
+                    : "text-celeste-soft"
+                }`}
+              >
+                Cocina ({preparingOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileColumn("delivering")}
+                className={`rounded-lg py-2 text-[11px] font-bold tabular-nums ${
+                  mobileColumn === "delivering"
+                    ? "bg-sky-300 text-navy-deep"
+                    : "text-celeste-soft"
+                }`}
+              >
+                Reparto ({deliveringOrders.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileColumn("completed")}
+                className={`rounded-lg py-2 text-[11px] font-bold tabular-nums ${
+                  mobileColumn === "completed"
+                    ? "bg-emerald-400 text-navy-deep"
+                    : "text-celeste-soft"
+                }`}
+              >
+                Entreg. ({completedOrders.length})
+              </button>
             </div>
 
             {/* Tablero 4 columnas */}
             <div className="grid gap-3.5 lg:grid-cols-4">
-              {/* Columna 1: Pendiente WSP/MOSTRADOR */}
+              {/* Columna 1: Pendiente WSP/MOSTRADOR (FIFO #1..#N) */}
               <section
                 className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
                   mobileColumn !== "pending_wsp" ? "hidden lg:block" : ""
                 }`}
               >
-                <div className="mb-3 flex items-center justify-between border-b border-navy-border pb-2">
+                <div className="mb-3 flex items-center justify-between gap-2 border-b border-navy-border pb-2">
                   <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
                     <span className="h-2 w-2 rounded-full bg-amber-400" />
                     Pendiente WSP/MOSTRADOR
@@ -818,6 +1081,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       <OrderCard
                         key={order.id}
                         order={order}
+                        queuePosition={pendingQueueMap.get(order.id)}
                         busy={busyOrderCode === order.code}
                         onToggleWsp={() =>
                           handleToggleWspConfirmed(order.code, !order.wsp_confirmed)
@@ -990,6 +1254,151 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
         {activeTab === "settings" && (
           <div className="mx-auto max-w-2xl space-y-5">
+            {/* Gestor editable de Zonas y Valores de Envío */}
+            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+              <div className="flex items-center justify-between gap-2 border-b border-navy-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Truck className="h-5 w-5 text-celeste" />
+                  <div>
+                    <h2 className="text-lg font-extrabold text-[#F8FAFC]">
+                      Zonas y tarifas de envío
+                    </h2>
+                    <p className="text-xs text-celeste-soft">
+                      Aparecen en el checkout del cliente y en la carga rápida del gestor.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-4 space-y-3">
+                <UndoBanner
+                  message={
+                    deletedZoneUndo
+                      ? `Quitaste la zona "${deletedZoneUndo.zone.name}".`
+                      : null
+                  }
+                  onUndo={handleUndoDeleteZone}
+                  onDismiss={() => setDeletedZoneUndo(null)}
+                />
+
+                <div className="space-y-2">
+                  {zonesDraft.map((zone, index) => (
+                    <div
+                      key={zone.id}
+                      className="grid items-center gap-2 rounded-xl border border-navy-border bg-[#071426] p-2.5 sm:grid-cols-[auto,1fr,130px,auto]"
+                    >
+                      <div className="flex items-center gap-1 sm:flex-col">
+                        <button
+                          type="button"
+                          disabled={index === 0}
+                          onClick={() => handleMoveZone(index, -1)}
+                          aria-label={`Subir ${zone.name}`}
+                          className="flex h-6 w-6 items-center justify-center rounded border border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={index === zonesDraft.length - 1}
+                          onClick={() => handleMoveZone(index, 1)}
+                          aria-label={`Bajar ${zone.name}`}
+                          className="flex h-6 w-6 items-center justify-center rounded border border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <input
+                        type="text"
+                        aria-label={`Nombre de zona ${index + 1}`}
+                        value={zone.name}
+                        onChange={(e) => handleUpdateZoneField(index, "name", e.target.value)}
+                        placeholder="Nombre de la zona"
+                        className="w-full rounded-lg border border-navy-border bg-[#0E213B] px-3 py-2 text-xs font-bold text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                      />
+
+                      <input
+                        type="number"
+                        aria-label={`Precio de zona ${zone.name}`}
+                        min={0}
+                        step={100}
+                        value={zone.priceInput}
+                        onChange={(e) =>
+                          handleUpdateZoneField(index, "priceInput", e.target.value)
+                        }
+                        placeholder="0"
+                        className="w-full rounded-lg border border-navy-border bg-[#0E213B] px-3 py-2 font-mono text-xs font-extrabold text-gold focus:border-celeste focus:outline-none tabular-nums"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={zonesDraft.length <= 1}
+                        onClick={() => handleRemoveZone(index)}
+                        aria-label={`Eliminar zona ${zone.name}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-navy-border bg-[#0E213B] text-celeste-soft transition hover:border-red-400/60 hover:text-red-300 disabled:opacity-30"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Agregar nueva zona */}
+                <div className="grid gap-2 border-t border-navy-border pt-3 sm:grid-cols-[1fr,130px,auto]">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={newZoneName}
+                    onChange={(e) => setNewZoneName(e.target.value)}
+                    placeholder="Nueva zona (ej: Santa Fe Sur)"
+                    className="rounded-xl border border-navy-border bg-[#071426] px-3 py-2 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={newZonePrice}
+                    onChange={(e) => setNewZonePrice(e.target.value)}
+                    placeholder="Precio ARS"
+                    className="rounded-xl border border-navy-border bg-[#071426] px-3 py-2 font-mono text-xs font-bold text-gold placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newZoneName.trim() || zonesBusy}
+                    onClick={handleAddZone}
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-celeste/40 bg-navy-elevated px-3.5 py-2 text-xs font-extrabold text-[#F8FAFC] hover:bg-gold hover:text-navy-deep hover:border-gold disabled:opacity-45"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar zona
+                  </button>
+                </div>
+
+                {zonesError && (
+                  <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 text-xs font-semibold text-red-100">
+                    {zonesError}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={zonesBusy}
+                    onClick={() => void persistZonesList(zonesDraft)}
+                    className="rounded-xl bg-gold px-4 py-2.5 text-xs font-extrabold text-navy-deep hover:bg-gold-hover disabled:opacity-50"
+                  >
+                    {zonesBusy ? "Guardando zonas..." : "Guardar zonas de envío"}
+                  </button>
+                  {zonesSaved && (
+                    <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300">
+                      <Check className="h-4 w-4" />
+                      Zonas actualizadas
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Configuración general del local */}
             <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center gap-2 border-b border-navy-border pb-3">
                 <SlidersHorizontal className="h-5 w-5 text-celeste" />
@@ -1002,31 +1411,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label
-                      htmlFor="cfg-delivery"
-                      className="mb-1 block text-xs font-bold text-celeste-soft"
-                    >
-                      Tarifa fija Delivery Santo Tomé (ARS)
-                    </label>
-                    <input
-                      id="cfg-delivery"
-                      type="number"
-                      min={0}
-                      step={100}
-                      value={deliveryFeeInput}
-                      onChange={(e) => {
-                        settingsDirtyRef.current = true;
-                        setDeliveryFeeInput(e.target.value);
-                      }}
-                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
-                    />
-                  </div>
-
-                  <div>
-                    <label
                       htmlFor="cfg-combo-papas"
                       className="mb-1 block text-xs font-bold text-celeste-soft"
                     >
-                      Descuento en papas al sumar en combo 1 clic (%)
+                      Descuento en bandeja de papas extra (%)
                     </label>
                     <input
                       id="cfg-combo-papas"
@@ -1082,25 +1470,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                     />
                   </div>
-                </div>
 
-                <div>
-                  <label
-                    htmlFor="cfg-alias"
-                    className="mb-1 block text-xs font-bold text-celeste-soft"
-                  >
-                    Alias de Transferencia
-                  </label>
-                  <input
-                    id="cfg-alias"
-                    type="text"
-                    value={aliasInput}
-                    onChange={(e) => {
-                      settingsDirtyRef.current = true;
-                      setAliasInput(e.target.value);
-                    }}
-                    className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
-                  />
+                  <div>
+                    <label
+                      htmlFor="cfg-alias"
+                      className="mb-1 block text-xs font-bold text-celeste-soft"
+                    >
+                      Alias de Transferencia
+                    </label>
+                    <input
+                      id="cfg-alias"
+                      type="text"
+                      value={aliasInput}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setAliasInput(e.target.value);
+                      }}
+                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <div>
@@ -1174,7 +1562,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     type="password"
                     autoComplete="new-password"
                     value={pinConfigInput}
-                    onChange={(e) => setPinConfigInput(e.target.value)}
+                    onChange={(e) => {
+                      settingsDirtyRef.current = true;
+                      setPinConfigInput(e.target.value);
+                    }}
                     placeholder="Dejar vacío para mantener el actual"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                   />
@@ -1203,7 +1594,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
               </form>
             </section>
 
-            {/* Gestor de Categorías con orden arriba/abajo y borrado sin perder platos */}
+            {/* Gestor de Categorías con Deshacer */}
             <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center gap-2 border-b border-navy-border pb-3">
                 <FolderPlus className="h-5 w-5 text-celeste" />
@@ -1212,12 +1603,22 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     Categorías de la carta
                   </h2>
                   <p className="text-xs text-celeste-soft">
-                    Ordená las secciones con las flechas. Al quitar una categoría sus platos se conservan en Carta y Precios.
+                    Ordená las secciones con las flechas. Al quitar una categoría sus platos se conservan.
                   </p>
                 </div>
               </div>
 
-              <div className="mt-4 space-y-2">
+              <div className="mt-4 space-y-2.5">
+                <UndoBanner
+                  message={
+                    deletedCatUndo
+                      ? `Quitaste la categoría "${deletedCatUndo.name}".`
+                      : null
+                  }
+                  onUndo={() => void handleUndoDeleteCategory()}
+                  onDismiss={() => setDeletedCatUndo(null)}
+                />
+
                 {categories.map((cat, index) => {
                   const dishCount = products.filter((p) => p.category === cat.id).length;
                   const confirming = confirmDeleteCatId === cat.id;
@@ -1399,8 +1800,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
         order={deletingOrder}
         adminPin={adminPin}
         onClose={() => setDeletingOrder(null)}
-        onDeleted={() => {
+        onDeleted={(deletedSnapshot) => {
           setDeletingOrder(null);
+          setDeletedOrderUndo(deletedSnapshot);
           void refresh();
         }}
         onUnauthorized={handleUnauthorized}
@@ -1433,6 +1835,7 @@ function EmptyColumn({ text }: { text: string }) {
 
 function OrderCard({
   order,
+  queuePosition,
   busy,
   onToggleWsp,
   onRevert,
@@ -1444,6 +1847,7 @@ function OrderCard({
   onPrint,
 }: {
   order: Order;
+  queuePosition?: number;
   busy: boolean;
   onToggleWsp?: () => void;
   onRevert?: () => void;
@@ -1466,7 +1870,17 @@ function OrderCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-sm font-extrabold text-gold">#{order.code}</span>
+            {queuePosition !== undefined && (
+              <span
+                title={`Llegada #${queuePosition} en fila`}
+                className="inline-flex items-center rounded bg-amber-400 px-1.5 py-0.5 font-mono text-xs font-extrabold text-navy-deep tabular-nums"
+              >
+                #{queuePosition}
+              </span>
+            )}
+            <span className="font-mono text-sm font-extrabold text-gold tabular-nums">
+              #{order.code}
+            </span>
             <span className="inline-flex items-center gap-1 rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[11px] font-semibold text-celeste-soft">
               {order.fulfillment_type === "delivery" ? (
                 <>
@@ -1487,7 +1901,7 @@ function OrderCard({
             )}
             {!hasPhone && (
               <span className="rounded border border-celeste/35 bg-celeste/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-celeste">
-                Mostrador
+                Local
               </span>
             )}
           </div>
@@ -1544,11 +1958,16 @@ function OrderCard({
         </div>
       </div>
 
-      {/* Bloque visible de Dirección de envío / Retiro en todos los estados */}
+      {/* Dirección y Zona de envío visibles en todos los estados */}
       {order.fulfillment_type === "delivery" ? (
         <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-celeste/45 bg-celeste/10 px-2.5 py-2 text-xs">
           <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
           <div className="min-w-0">
+            {order.delivery_zone_name && (
+              <p className="text-[11px] font-extrabold text-celeste">
+                Zona: {order.delivery_zone_name} ({formatARS(order.delivery_fee)})
+              </p>
+            )}
             <p className="font-bold text-[#F8FAFC]">
               {order.address?.trim() || "Sin dirección cargada — tocá Editar"}
             </p>
@@ -1570,7 +1989,7 @@ function OrderCard({
       <ul className="mt-2.5 space-y-2 border-t border-navy-border/70 pt-2.5">
         {order.items.map((item, idx) => (
           <li key={`${item.productId}-${idx}`} className="text-xs">
-            <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
+            <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC] tabular-nums">
               <span>
                 {item.quantity}x {item.name}{" "}
                 {!item.combo_items?.length && item.patties > 0 && (
@@ -1582,7 +2001,7 @@ function OrderCard({
               </span>
             </div>
             {item.combo_items?.length ? (
-              <p className="mt-0.5 text-[11px] text-celeste-soft">
+              <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
                 {item.combo_items
                   .map(
                     (sub) =>
@@ -1685,7 +2104,7 @@ function ConfirmDeleteOrderDialog({
   order: Order | null;
   adminPin: string;
   onClose: () => void;
-  onDeleted: () => void;
+  onDeleted: (deletedSnapshot: Order) => void;
   onUnauthorized: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -1728,6 +2147,7 @@ function ConfirmDeleteOrderDialog({
 
   const handleConfirm = async () => {
     if (!order) return;
+    const snapshot: Order = { ...order, items: order.items.map((it) => ({ ...it })) };
     setDeleting(true);
     setErrorMsg(null);
     try {
@@ -1745,7 +2165,7 @@ function ConfirmDeleteOrderDialog({
       if (!res.ok) {
         throw new Error(data.error || "No se pudo eliminar la comanda.");
       }
-      onDeleted();
+      onDeleted(snapshot);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error al eliminar.");
     } finally {
@@ -1779,11 +2199,14 @@ function ConfirmDeleteOrderDialog({
 
           <div className="space-y-3 px-5 py-4 text-xs text-celeste-soft">
             <p>
-              ¿Seguro que querés eliminar definitivamente el pedido de{" "}
+              ¿Seguro que querés eliminar el pedido de{" "}
               <strong className="text-[#F8FAFC]">{order.customer_name}</strong> por{" "}
               <strong className="text-gold tabular-nums">{formatARS(order.total)}</strong>?
             </p>
-            <p>Esta acción borra la comanda del tablero y no se puede deshacer.</p>
+            <p>
+              Luego de eliminarlo tendrás el botón <strong className="text-[#F8FAFC]">Deshacer</strong>{" "}
+              arriba del tablero si fue un toque accidental.
+            </p>
 
             {errorMsg && (
               <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 font-semibold text-red-100">
@@ -1836,6 +2259,7 @@ function MenuEditor({
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletedProductUndo, setDeletedProductUndo] = useState<Product | null>(null);
 
   const categoryIdSet = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
 
@@ -1929,10 +2353,11 @@ function MenuEditor({
     }
   };
 
-  const handleDeleteDish = async (productId: string) => {
-    setDeletingId(productId);
+  const handleDeleteDish = async (product: Product) => {
+    const snapshot: Product = { ...product, variants: product.variants.map((v) => ({ ...v })) };
+    setDeletingId(product.id);
     try {
-      const res = await fetch(`/api/products/${productId}`, {
+      const res = await fetch(`/api/products/${product.id}`, {
         method: "DELETE",
         headers: {
           "x-admin-pin": adminPin,
@@ -1944,6 +2369,7 @@ function MenuEditor({
       }
       if (res.ok) {
         setConfirmDeleteId(null);
+        setDeletedProductUndo(snapshot);
         onSaved();
       }
     } finally {
@@ -1951,12 +2377,33 @@ function MenuEditor({
     }
   };
 
+  const handleUndoDeleteProduct = async () => {
+    if (!deletedProductUndo) return;
+    const toRestore = deletedProductUndo;
+    setDeletedProductUndo(null);
+    const res = await fetch("/api/products/restore", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-pin": adminPin,
+      },
+      body: JSON.stringify({ product: toRestore }),
+    });
+    if (res.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    if (res.ok) {
+      onSaved();
+    }
+  };
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-extrabold text-[#F8FAFC]">
-            Control rápido de stock, precios y combos ({products.length} ítems)
+          <h2 className="text-lg font-extrabold text-[#F8FAFC] tabular-nums">
+            Control rápido de stock, receta modular y combos ({products.length} ítems)
           </h2>
           <p className="text-xs text-celeste-soft">
             Los combos aparecen primeros en la tienda. Todos los cambios impactan en vivo.
@@ -1984,12 +2431,22 @@ function MenuEditor({
         </div>
       </div>
 
+      <UndoBanner
+        message={
+          deletedProductUndo
+            ? `Borraste "${deletedProductUndo.name}" de la carta.`
+            : null
+        }
+        onUndo={() => void handleUndoDeleteProduct()}
+        onDismiss={() => setDeletedProductUndo(null)}
+      />
+
       {/* Filtro rápido por categoría */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setCategoryFilter("all")}
-          className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+          className={`rounded-full border px-3 py-1.5 text-xs font-bold transition tabular-nums ${
             categoryFilter === "all"
               ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
               : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/50"
@@ -2002,7 +2459,7 @@ function MenuEditor({
           <button
             type="button"
             onClick={() => setCategoryFilter("combos")}
-            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition tabular-nums ${
               categoryFilter === "combos"
                 ? "border-gold bg-gold/20 text-[#F8FAFC]"
                 : "border-navy-border bg-[#0E213B] text-gold hover:border-gold/50"
@@ -2019,7 +2476,7 @@ function MenuEditor({
               key={cat.id}
               type="button"
               onClick={() => setCategoryFilter(cat.id)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition tabular-nums ${
                 categoryFilter === cat.id
                   ? "border-celeste bg-celeste/20 text-[#F8FAFC]"
                   : "border-navy-border bg-[#0E213B] text-celeste-soft hover:border-celeste/50"
@@ -2034,7 +2491,7 @@ function MenuEditor({
           <button
             type="button"
             onClick={() => setCategoryFilter("__uncategorized__")}
-            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition tabular-nums ${
               categoryFilter === "__uncategorized__"
                 ? "border-amber-400 bg-amber-500/20 text-amber-100"
                 : "border-amber-400/45 bg-amber-500/10 text-amber-200"
@@ -2051,6 +2508,11 @@ function MenuEditor({
           const isCombo = product.category === "combos";
           const isOrphan = !isCombo && !categoryIdSet.has(product.category);
           const confirmingDelete = confirmDeleteId === product.id;
+          const productModules = getEffectiveProductModules(product, categories);
+          const cheddarMod = productModules.find(
+            (m) => m.isCheddarSlices || m.id === "cheddar"
+          );
+          const includesFries = doesProductIncludeFries(product, categories);
 
           return (
             <div
@@ -2105,14 +2567,10 @@ function MenuEditor({
                             </option>
                           ))}
                         </select>
-                        <span className="text-[11px] text-celeste-soft">
+                        <span className="text-[11px] text-celeste-soft tabular-nums">
                           {product.bread ? `· ${product.bread}` : "· Sin pan"}
-                          {getEffectiveTraysPerUnit(product) > 0
-                            ? ` · ${getEffectiveTraysPerUnit(product)} bandeja`
-                            : ""}
-                          {product.extra_supplies?.length
-                            ? ` · +${product.extra_supplies.length} insumo`
-                            : ""}
+                          {cheddarMod ? ` · ${cheddarMod.quantity} cheddar/med.` : ""}
+                          {includesFries ? " · Con papas" : ""}
                         </span>
                       </div>
                     )}
@@ -2142,6 +2600,21 @@ function MenuEditor({
                 </div>
               </div>
 
+              {!isCombo && productModules.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1">
+                  {productModules.map((modItem) => (
+                    <span
+                      key={modItem.id}
+                      className="rounded-md border border-navy-border bg-[#071426] px-2 py-0.5 text-[10px] font-semibold text-celeste-soft tabular-nums"
+                    >
+                      {modItem.isCheddarSlices
+                        ? `${modItem.quantity}x Cheddar/med.`
+                        : modItem.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {variants.map((v) => (
                   <label
@@ -2169,7 +2642,7 @@ function MenuEditor({
                       <button
                         type="button"
                         disabled={deletingId === product.id}
-                        onClick={() => void handleDeleteDish(product.id)}
+                        onClick={() => void handleDeleteDish(product)}
                         className="rounded-lg border border-red-400/60 bg-red-500/20 px-2.5 py-1.5 text-[11px] font-extrabold text-red-100 hover:bg-red-500/30 disabled:opacity-50"
                       >
                         {deletingId === product.id ? "Borrando..." : "Confirmar borrado"}
@@ -2312,6 +2785,7 @@ function CloseCashDialog({
   }, []);
 
   const total = orders.reduce((s, o) => s + o.total, 0);
+  const deliveryFeesTotal = orders.reduce((s, o) => s + (o.delivery_fee || 0), 0);
   const cashTotal = orders
     .filter((o) => o.payment_method === "cash")
     .reduce((s, o) => s + o.total, 0);
@@ -2322,6 +2796,7 @@ function CloseCashDialog({
     () => calculateSuppliesSummary(orders, products),
     [orders, products]
   );
+  const itemsSummary = useMemo(() => buildItemsSummaryFromOrders(orders), [orders]);
 
   const handleConfirm = async () => {
     setSubmitting(true);
@@ -2355,9 +2830,9 @@ function CloseCashDialog({
       {...({ closedby: "any" } as Record<string, string>)}
       aria-labelledby={titleId}
       onClose={onClose}
-      className="m-auto w-full max-w-md rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
+      className="m-auto w-full max-w-lg rounded-2xl border border-navy-border bg-[#0E213B] p-0 text-[#F8FAFC] shadow-2xl"
     >
-      <div className="flex flex-col">
+      <div className="flex max-h-[90dvh] flex-col">
         <div className="flex items-center justify-between border-b border-navy-border px-5 py-4">
           <h2 id={titleId} className="text-base font-extrabold text-[#F8FAFC]">
             Confirmar cierre de caja
@@ -2372,13 +2847,14 @@ function CloseCashDialog({
           </button>
         </div>
 
-        <div className="space-y-3 px-5 py-4 text-sm">
-          <p className="text-xs text-celeste-soft">
+        <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
+          <p className="text-xs text-celeste-soft tabular-nums">
             Se archivarán en <strong className="text-[#F8FAFC]">Ganancias</strong> todos los
             pedidos entregados acumulados hasta este momento ({orders.length}{" "}
             {orders.length === 1 ? "pedido" : "pedidos"}) y se limpiará la columna Entregado.
           </p>
 
+          {/* Resumen financiero idéntico al cierre en Ganancias */}
           <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">
             <div className="flex justify-between">
               <span className="text-celeste-soft">Transferencia</span>
@@ -2388,19 +2864,24 @@ function CloseCashDialog({
               <span className="text-celeste-soft">Efectivo</span>
               <span className="font-bold text-emerald-300">{formatARS(cashTotal)}</span>
             </div>
+            <div className="flex justify-between">
+              <span className="text-celeste-soft">Envíos incluidos</span>
+              <span className="font-semibold text-[#F8FAFC]">{formatARS(deliveryFeesTotal)}</span>
+            </div>
             <div className="flex justify-between border-t border-navy-border pt-2 text-base font-extrabold">
               <span>Total acumulado</span>
               <span className="text-gold">{formatARS(total)}</span>
             </div>
           </div>
 
+          {/* Conteo exclusivo de Panes, Medallones y Fetas de Cheddar */}
           <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">
             <p className="font-extrabold uppercase tracking-wider text-celeste">
-              Conteo de insumos consumidos en este turno
+              Panes, medallones y cheddar vendidos
             </p>
             <div className="flex justify-between">
               <span className="text-celeste-soft">Medallones smash</span>
-              <span className="font-mono font-extrabold text-[#F8FAFC]">
+              <span className="font-mono font-extrabold text-gold">
                 {supplies.total_patties} u.
               </span>
             </div>
@@ -2413,20 +2894,35 @@ function CloseCashDialog({
               </div>
             ))}
             <div className="flex justify-between">
-              <span className="text-celeste-soft">Bandejas descartables</span>
-              <span className="font-mono font-bold text-[#F8FAFC]">
-                {supplies.total_trays} u.
+              <span className="text-celeste-soft">Fetas de cheddar</span>
+              <span className="font-mono font-extrabold text-gold">
+                {supplies.total_cheddar_slices ?? 0} u.
               </span>
             </div>
-            {supplies.extras.map((extra) => (
-              <div key={extra.name} className="flex justify-between">
-                <span className="text-celeste-soft">{extra.name}</span>
-                <span className="font-mono font-bold text-[#F8FAFC]">
-                  {extra.quantity} u.
-                </span>
-              </div>
-            ))}
           </div>
+
+          {/* Detalle de lo vendido (incluyendo bandejas de papas y burgers, 1:1 con Ganancias) */}
+          {itemsSummary.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">
+              <p className="font-extrabold uppercase tracking-wider text-celeste">
+                Detalle de lo vendido (burgers, combos y papas)
+              </p>
+              <div className="space-y-1.5">
+                {itemsSummary.map((item, idx) => (
+                  <div
+                    key={`${item.name}-${item.variantLabel}-${idx}`}
+                    className="flex items-center justify-between gap-2 border-b border-navy-border/50 pb-1 last:border-b-0 last:pb-0"
+                  >
+                    <span className="font-bold text-[#F8FAFC]">
+                      {item.quantity}x {item.name}{" "}
+                      <span className="font-semibold text-celeste">({item.variantLabel})</span>
+                    </span>
+                    <span className="font-bold text-gold">{formatARS(item.revenue)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {errorMsg && (
             <p className="rounded-xl border border-red-400/50 bg-red-950/60 p-3 text-xs font-semibold text-red-100">

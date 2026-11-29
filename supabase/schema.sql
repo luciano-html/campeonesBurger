@@ -4,7 +4,8 @@
 create table if not exists public.store_settings (
   id integer primary key default 1,
   is_open boolean not null default true,
-  delivery_fee integer not null default 2000,
+  delivery_fee integer not null default 1500,
+  delivery_zones jsonb,
   whatsapp_number text not null default '5493424365236',
   transfer_alias text not null default 'campeones.burger',
   pickup_address text not null default 'Santo Tomé — Consultar dirección por WSP',
@@ -18,6 +19,7 @@ create table if not exists public.store_settings (
 );
 
 -- Migraciones idempotentes sobre store_settings
+alter table public.store_settings add column if not exists delivery_zones jsonb;
 alter table public.store_settings add column if not exists burgers_section_title text not null default 'Hamburguesas';
 alter table public.store_settings add column if not exists combo_papas_discount_pct integer not null default 10;
 alter table public.store_settings add column if not exists categories jsonb;
@@ -32,6 +34,8 @@ create table if not exists public.products (
   description text not null,
   image_url text not null,
   variants jsonb not null,
+  includes_fries boolean,
+  ingredients jsonb,
   combo_items jsonb,
   trays_per_unit integer,
   extra_supplies jsonb,
@@ -39,8 +43,10 @@ create table if not exists public.products (
   sort_order integer not null default 0
 );
 
--- Habilita categorías dinámicas, combos e insumos por producto
+-- Habilita categorías dinámicas, receta modular, combos e insumos por producto
 alter table public.products drop constraint if exists products_category_check;
+alter table public.products add column if not exists includes_fries boolean;
+alter table public.products add column if not exists ingredients jsonb;
 alter table public.products add column if not exists combo_items jsonb;
 alter table public.products add column if not exists trays_per_unit integer;
 alter table public.products add column if not exists extra_supplies jsonb;
@@ -52,6 +58,8 @@ create table if not exists public.orders (
   customer_name text not null,
   customer_phone text not null,
   fulfillment_type text not null check (fulfillment_type in ('delivery', 'pickup')),
+  delivery_zone_id text,
+  delivery_zone_name text,
   address text,
   address_notes text,
   payment_method text not null check (payment_method in ('transfer', 'cash')),
@@ -70,6 +78,8 @@ create table if not exists public.orders (
 
 -- Migraciones idempotentes sobre orders
 alter table public.orders add column if not exists source text not null default 'web';
+alter table public.orders add column if not exists delivery_zone_id text;
+alter table public.orders add column if not exists delivery_zone_name text;
 alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
 alter table public.orders add column if not exists closure_id text;
 
@@ -121,7 +131,7 @@ alter table public.products enable row level security;
 alter table public.orders enable row level security;
 alter table public.cash_closures enable row level security;
 
--- Políticas de acceso (100% idempotentes, incluyendo borrado de comandas)
+-- Políticas de acceso (100% idempotentes, incluyendo borrado y restauración de comandas/productos)
 do $$
 begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'store_settings' and policyname = 'Public read settings') then
@@ -180,7 +190,33 @@ begin
   end if;
 end $$;
 
--- Seed inicial de configuración (solo si aún no existe la fila id = 1)
-insert into public.store_settings (id, is_open, delivery_fee, whatsapp_number, transfer_alias, pickup_address, burgers_section_title, combo_papas_discount_pct, schedule_label, closed_message, admin_pin)
-values (1, true, 2000, '5493424365236', 'campeones.burger', 'Santo Tomé — Consultar dirección por WSP', 'Hamburguesas', 10, 'Miércoles a Domingos · 20:30 a 23:30 hs', 'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!', '2022')
+-- Seed inicial de configuración con las 5 zonas de envío (solo si aún no existe la fila id = 1)
+insert into public.store_settings (
+  id,
+  is_open,
+  delivery_fee,
+  delivery_zones,
+  whatsapp_number,
+  transfer_alias,
+  pickup_address,
+  burgers_section_title,
+  combo_papas_discount_pct,
+  schedule_label,
+  closed_message,
+  admin_pin
+)
+values (
+  1,
+  true,
+  1500,
+  '[{"id":"centro","name":"Centro","price":1500},{"id":"despues-sarmiento","name":"Después de Sarmiento","price":2000},{"id":"despues-adelina","name":"Después de Adelina","price":2000},{"id":"sauce-zona-mate","name":"Sauce (zona Mate)","price":6000},{"id":"country","name":"Country","price":7500}]'::jsonb,
+  '5493424365236',
+  'campeones.burger',
+  'Santo Tomé — Consultar dirección por WSP',
+  'Hamburguesas',
+  10,
+  'Miércoles a Domingos · 20:30 a 23:30 hs',
+  'Abrimos Miércoles a Domingos de 20:30 a 23:30 hs. ¡Te esperamos!',
+  '2022'
+)
 on conflict (id) do nothing;
