@@ -1,5 +1,6 @@
 import { formatARS } from "@/lib/format";
 import type { FulfillmentType, OrderItem, PaymentMethod, StoreSettings } from "@/types/domain";
+import { buildTrackingUrl } from "@/lib/site";
 
 interface BuildWhatsappMessageParams {
   code: string;
@@ -132,12 +133,17 @@ export function normalizeArgentinePhone(rawPhone: string): string {
 }
 
 export function buildCustomerWhatsappUrl(order: {
+  id: string;
   code: string;
   customer_name: string;
   customer_phone: string;
   total: number;
 }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
-  const message = `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`;
+  const message = [
+    `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`,
+    "",
+    `Podés consultar el estado de tu pedido acá: ${buildTrackingUrl(order)}`,
+  ].join("\n");
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }

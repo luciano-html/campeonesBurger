@@ -13,6 +13,7 @@ Este documento concentra **todo el contexto funcional, arquitectónico, de dise�
 - **Superficies de la aplicación:**
   1. **Tienda del cliente (`/`):** catálogo mobile-first de conversión directa. El cliente elige combos o hamburguesas (con tamaño, quita modular de ingredientes en 1 clic, opción de sumar otra bandeja de papas extra con descuento y notas), selecciona Delivery por zona o Retiro en local, método de pago y confirma. El pedido queda guardado en el servidor **antes** de abrir WhatsApp con el mensaje prearmado.
   2. **Seguimiento público (`/p/[code]?k=<token>`):** el link lleva un token aleatorio (`k` = `id` UUID del pedido) y sin él no se ve nada; vista en vivo (polling cada `2.5s`) del estado del pedido (`#CB-XXX`), desglose completo, alias copiable para transferencia y botón para reenviar/copiar el mensaje de WhatsApp.
+     - **Buscador `Mi pedido` en la cabecera de la tienda (`OrderLookupDialog.tsx`):** el cliente ingresa número de pedido + **últimos 4 dígitos del teléfono** y lo lleva a `/p/[code]?k=`. También lista los últimos 5 pedidos hechos desde ese celular (`localStorage` `cb_recent_orders`, `src/lib/recent-orders.ts`). Los pedidos `cancelled` y los de mostrador sin teléfono no se encuentran.
   3. **Consola operativa (`/admin`):** protegida por PIN (`x-admin-pin`, inicial de desarrollo `2022`, mínimo 6 caracteres al cambiarlo, guardado hasheado con scrypt; en el navegador queda en `sessionStorage`). Incluye:
      - **Pedidos:** buscador, botón `Pedido mostrador` (POS rápido sin fotos) y tablero Kanban de 4 columnas en tiempo real.
      - **Carta y Precios:** edición rápida de precios/stock, creación y edición completa de platos, combos/promos, imágenes y recetas modulares.
@@ -90,6 +91,7 @@ src/
       orders/route.ts                     # POST crear orden (web o pos con PIN)
       orders/[code]/route.ts              # GET detalle (requiere token `?k=` o PIN), PATCH estado/wsp_confirmed, PUT edición, DELETE
       orders/restore/route.ts             # POST restaurar comanda eliminada (Undo)
+      orders/lookup/route.ts              # POST buscar pedido público: código + últimos 4 del teléfono -> { code, k }
       products/route.ts                   # POST crear plato o combo
       products/[id]/route.ts              # PATCH actualizar precio/stock/receta, DELETE eliminar plato
       products/restore/route.ts           # POST restaurar plato/combo eliminado (Undo)
@@ -223,9 +225,9 @@ Dirección estética: **"La Caja Nocturna de la Selección"**.
 - **Modelo de acceso:** el navegador nunca habla con Supabase. Las tablas tienen RLS activo **sin políticas** para `anon`/`authenticated` (ver `supabase/schema.sql`); solo el servidor accede con `SUPABASE_SERVICE_ROLE_KEY` (o `SUPABASE_SECRET_KEY`). Esas variables van en Vercel y en `.env.local`, **jamás** con prefijo `NEXT_PUBLIC`.
 - **Orden de despliegue al migrar:** 1) cargar `SUPABASE_SERVICE_ROLE_KEY` en Vercel y redeployar, 2) recién entonces correr `supabase/schema.sql`. Si se corre antes, la app pierde acceso a los datos. Sin la clave de servidor, `supabase-client.ts` usa la key pública (solo sirve mientras RLS siga abierto).
 - **Datos de clientes:** `/api/state` y el SSR de `/`, `/admin` y `/p/[code]` usan `getAppState({ includePrivate: false })`: **sin pedidos ni cierres de caja**. El panel recibe el snapshot completo (`scope: "admin"`) recién al mandar un PIN válido en `x-admin-pin`.
-- **Seguimiento de pedidos:** los códigos `#CB-XXX` son secuenciales, así que no alcanzan. El acceso exige el token `?k=<order.id>` (UUID aleatorio) o PIN de admin; si falla responde `404`.
+- **Seguimiento de pedidos:** los códigos `#CB-XXX` son secuenciales, así que no alcanzan. El acceso exige el token `?k=<order.id>` (UUID aleatorio) o PIN de admin; si falla responde `404`. El buscador público (`POST /api/orders/lookup`) exige código + últimos 4 del teléfono, responde siempre el mismo `404` ante cualquier fallo y solo devuelve `{ code, k }`.
 - **PIN:** se guarda hasheado (scrypt). Un PIN viejo en texto plano se migra solo en el primer ingreso válido. Mínimo 6 caracteres. En modo Supabase, si no se puede leer el PIN se deniega el acceso (nunca se cae a `2022`).
-- **Límites de intentos (`rate-limit.ts`):** 8 PIN fallidos por IP cada 15 min (`429`), pedidos web 12 por IP y 4 por teléfono cada 10 min, intentos fallidos de seguimiento 30 por IP cada 10 min. Se comparten entre instancias vía la función SQL `rate_limit_hit`; sin ella usan memoria por instancia.
+- **Límites de intentos (`rate-limit.ts`):** 8 PIN fallidos por IP cada 15 min (`429`), pedidos web 12 por IP y 4 por teléfono cada 10 min, intentos fallidos de seguimiento 30 por IP cada 10 min, búsquedas fallidas de pedido 10 por IP cada 15 min y 5 por pedido cada 60 min (este último frena intentos repartidos entre varias IPs; se consulta **antes** de buscar). Se comparten entre instancias vía la función SQL `rate_limit_hit`; sin ella usan memoria por instancia.
 - **Entradas del cliente:** el precio de un pedido web se recalcula siempre en el servidor. `PUT /api/orders/[code]` conserva o resuelve el precio desde la carta (no confía en `unitPrice`), y `restore` de comandas y platos reconstruye el objeto campo por campo. Máximo 40 ítems por pedido.
 - **Imágenes:** solo PNG/JPG/WebP con firma de bytes válida (máx. ~5 MB), URL `https` de Supabase o rutas `/images/...`. Se rechaza SVG y cualquier otro host.
 - **Errores:** las rutas devuelven mensajes genéricos (`publicErrorMessage`); el detalle de la base se registra en el log del servidor (`dbError`).

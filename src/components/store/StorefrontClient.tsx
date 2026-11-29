@@ -2,16 +2,18 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
+import { Clock, MapPin, PackageSearch, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ComboCarousel } from "@/components/store/ComboCarousel";
 import { ComboPromoCard } from "@/components/store/ComboPromoCard";
+import { OrderLookupDialog } from "@/components/store/OrderLookupDialog";
 import { ProductDialog } from "@/components/store/ProductDialog";
 import { ScrollTopButton } from "@/components/store/ScrollTopButton";
 import { useAppState } from "@/hooks/useAppState";
 import { doesProductIncludeFries } from "@/lib/burger-modules";
 import { formatARS } from "@/lib/format";
+import { rememberRecentOrder } from "@/lib/recent-orders";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
@@ -49,6 +51,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
 
   const productsByCategory = useMemo(() => {
     const map = new Map<string, Product[]>();
@@ -133,6 +136,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const handleOrderCreated = (order: Order) => {
     setCart([]);
     setCheckoutOpen(false);
+    rememberRecentOrder({ code: order.code, k: order.id, created_at: order.created_at });
     const waUrl = buildWhatsappUrl(settings.whatsapp_number, order.whatsapp_message);
     window.open(waUrl, "_blank", "noopener,noreferrer");
     router.push(`/p/${order.code}?k=${encodeURIComponent(order.id)}`);
@@ -171,6 +175,15 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 </div>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setLookupOpen(true)}
+              aria-haspopup="dialog"
+              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-celeste/45 bg-navy-elevated px-3 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste hover:bg-navy-border"
+            >
+              <PackageSearch className="h-4 w-4 text-celeste" />
+              Mi pedido
+            </button>
           </div>
         </header>
   {(combos.length > 0 || filterCategories.length > 0) && (
@@ -561,6 +574,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
       )}
 
       <ScrollTopButton raised={cartCount > 0} />
+
+      <OrderLookupDialog open={lookupOpen} onClose={() => setLookupOpen(false)} />
 
       <ProductDialog
         product={selectedProduct}
