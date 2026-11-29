@@ -306,7 +306,7 @@ export function CheckoutDialog({
                   Todavía no agregaste productos.
                 </p>
               ) : (
-                cart.map((item, index) => {
+                cart.map((item) => {
                   const fullNote = mergeRemovedIntoComment(
                     item.removedIngredients,
                     item.comment
