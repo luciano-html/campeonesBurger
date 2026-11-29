@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { checkAdminPin, requireAdminPin } from "@/lib/admin-auth";
 import { rateLimit } from "@/lib/rate-limit";
-import { getClientIp, timingSafeEqualText, publicErrorMessage } from "@/lib/security";
+import { getClientIp, matchesTrackingToken, publicErrorMessage } from "@/lib/security";
+import { isTrackingExpired } from "@/lib/site";
 import {
   deleteOrder,
   getAppState,
@@ -15,8 +16,9 @@ import type { OrderStatus } from "@/types/domain";
 export const dynamic = "force-dynamic";
 
 /**
- * Detalle de un pedido. Solo accede quien tiene el token de seguimiento (`?k=`, el `id` aleatorio
- * del pedido que recibe el cliente al confirmar) o el gestor con PIN válido. Los códigos `CB-XXX`
+ * Detalle de un pedido. Solo accede quien tiene el token de seguimiento (`?k=`: el `id` aleatorio
+ * del pedido o su llave corta de 12 caracteres) o el gestor con PIN válido. Sin PIN, el link vence
+ * 4 horas después de entregado (`410`). Los códigos `CB-XXX`
  * son secuenciales, por eso NUNCA alcanzan por sí solos.
  */
 export async function GET(
@@ -35,7 +37,7 @@ export async function GET(
       getAppState({ includePrivate: false }),
     ]);
 
-    if (!order || (!isAdmin && !timingSafeEqualText(token, order.id))) {
+    if (!order || (!isAdmin && !matchesTrackingToken(token, order.id))) {
       const allowed = await rateLimit(`trk:${getClientIp(request)}`, {
         limit: 30,
         windowSeconds: 600,
@@ -43,6 +45,13 @@ export async function GET(
       return allowed
         ? NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 })
         : NextResponse.json({ error: "Demasiados intentos. Probá más tarde." }, { status: 429 });
+    }
+    // Link vencido: 4 horas después de entregado ya no muestra datos del cliente
+    if (!isAdmin && isTrackingExpired(order)) {
+      return NextResponse.json(
+        { error: "El seguimiento de este pedido ya venció.", expired: true },
+        { status: 410 }
+      );
     }
     return NextResponse.json({
       order,

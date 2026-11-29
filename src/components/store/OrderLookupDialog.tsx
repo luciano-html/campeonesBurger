@@ -5,15 +5,13 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, Loader2, Search, X } from "lucide-react";
 import { formatTimeAR } from "@/lib/format";
 import { readRecentOrders, type RecentOrder } from "@/lib/recent-orders";
+import { buildTrackingPath } from "@/lib/site";
 
 interface OrderLookupDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-function trackingHref(code: string, k: string): string {
-  return `/p/${encodeURIComponent(code)}?k=${encodeURIComponent(k)}`;
-}
 
 export function OrderLookupDialog({ open, onClose }: OrderLookupDialogProps) {
   const router = useRouter();
@@ -95,7 +93,7 @@ export function OrderLookupDialog({ open, onClose }: OrderLookupDialogProps) {
         setErrorMsg(data.error ?? "No pudimos buscar el pedido. Probá de nuevo.");
         return;
       }
-      router.push(trackingHref(data.code, data.k));
+      router.push(buildTrackingPath(data.code, data.k));
       onClose();
     } catch {
       setErrorMsg("Sin conexión. Revisá tu internet y probá de nuevo.");
@@ -135,10 +133,10 @@ export function OrderLookupDialog({ open, onClose }: OrderLookupDialogProps) {
                 {recentOrders.map((recent) => (
                   <li key={recent.code}>
                     <a
-                      href={trackingHref(recent.code, recent.k)}
+                      href={buildTrackingPath(recent.code, recent.k)}
                       onClick={(event) => {
                         event.preventDefault();
-                        router.push(trackingHref(recent.code, recent.k));
+                        router.push(buildTrackingPath(recent.code, recent.k));
                         onClose();
                       }}
                       className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-navy-border bg-navy-deep/70 px-3.5 py-2.5 transition hover:border-celeste"

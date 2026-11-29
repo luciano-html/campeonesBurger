@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { rateLimit } from "@/lib/rate-limit";
 import { getOrderByCode } from "@/lib/repository";
 import { getClientIp, publicErrorMessage, timingSafeEqualText } from "@/lib/security";
+import { isTrackingExpired, shortTrackingKey } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ function normalizeCode(raw: unknown): string | null {
  * Búsqueda pública de un pedido: número de orden + últimos 4 dígitos del teléfono.
  * Los códigos `CB-XXX` son correlativos, por eso el teléfono es obligatorio y los fallos se
  * limitan por IP y por pedido (frena intentos repartidos entre varias IPs).
- * Si coincide, solo devuelve el token de seguimiento: el detalle lo sirve `GET /api/orders/[code]`.
+ * Si coincide, solo devuelve la llave corta de seguimiento: el detalle lo sirve `GET /api/orders/[code]`.
  */
 export async function POST(request: Request) {
   try {
@@ -64,7 +65,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
     }
 
-    return NextResponse.json({ code: order.code, k: order.id });
+    if (isTrackingExpired(order)) {
+      return NextResponse.json(
+        { error: "Este pedido ya fue entregado y su seguimiento venció." },
+        { status: 410 }
+      );
+    }
+
+    return NextResponse.json({ code: order.code, k: shortTrackingKey(order.id) });
   } catch (error) {
     return NextResponse.json(
       { error: publicErrorMessage(error, "No pudimos buscar el pedido. Probá de nuevo.") },

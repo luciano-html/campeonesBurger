@@ -97,6 +97,19 @@ export function timingSafeEqualText(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB);
 }
 
+/**
+ * Valida el token de un link de seguimiento: el `id` completo del pedido (links viejos `?k=`)
+ * o su llave corta de 12 caracteres (links `/p/CB-XXX/<llave>`). Tiempo constante.
+ */
+export function matchesTrackingToken(token: string, orderId: string): boolean {
+  const clean = token.trim().slice(0, 80);
+  if (!clean || !orderId) return false;
+  const fullMatch = timingSafeEqualText(clean.toLowerCase(), orderId.toLowerCase());
+  const shortKey = orderId.replace(/-/g, "").slice(0, 12).toLowerCase();
+  const shortMatch = timingSafeEqualText(clean.toLowerCase(), shortKey);
+  return fullMatch || shortMatch;
+}
+
 export const MIN_PIN_LENGTH = 6;
 const PIN_HASH_PREFIX = "scrypt$";
 

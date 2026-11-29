@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   CheckCircle2,
   ChefHat,
@@ -15,13 +17,14 @@ import {
   Truck,
 } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
+import { useStatusChime } from "@/hooks/useStatusChime";
 import { formatARS, formatTimeAR } from "@/lib/format";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
 import type { Order, OrderStatus } from "@/types/domain";
 
 interface OrderTrackingClientProps {
   initialOrder: Order;
-  /** Token aleatorio del link de seguimiento (`?k=`). */
+  /** Llave del link de seguimiento (corta, de 12 caracteres). */
   trackingToken: string;
   whatsappNumber: string;
   transferAlias: string;
@@ -109,13 +112,30 @@ export function OrderTrackingClient({
   const [livePickupAddress, setLivePickupAddress] = useState(pickupAddress);
   const [copied, setCopied] = useState(false);
   const [copiedAlias, setCopiedAlias] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const chime = useStatusChime();
+  const { notify } = chime;
+
+  // Aviso sonoro cuando el local cambia el estado (o confirma el pedido)
+  const statusSignature = `${order.status}|${order.wsp_confirmed ? 1 : 0}`;
+  const lastSignatureRef = useRef(statusSignature);
+  useEffect(() => {
+    if (lastSignatureRef.current === statusSignature) return;
+    lastSignatureRef.current = statusSignature;
+    notify();
+  }, [statusSignature, notify]);
 
   useEffect(() => {
+    if (expired) return;
     const timer = window.setInterval(async () => {
       try {
         const res = await fetch(`/api/orders/${order.code}?k=${encodeURIComponent(trackingToken)}`, {
           cache: "no-store",
         });
+        if (res.status === 410) {
+          setExpired(true);
+          return;
+        }
         if (!res.ok) return;
         const data = (await res.json()) as {
           order?: Order;
@@ -134,7 +154,7 @@ export function OrderTrackingClient({
       }
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [order.code, trackingToken]);
+  }, [order.code, trackingToken, expired]);
 
   const meta = getStatusMeta(order);
   const StatusIcon = meta.icon;
@@ -180,6 +200,24 @@ export function OrderTrackingClient({
     }
   };
 
+  if (expired) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-navy-deep px-4 text-center text-[#F8FAFC]">
+        <h1 className="font-display text-3xl font-extrabold uppercase">Este link ya venció</h1>
+        <p className="mt-2 max-w-sm text-sm text-celeste-soft">
+          El pedido #{order.code} ya fue entregado. Por tu privacidad, el seguimiento deja de estar
+          disponible 4 horas después. ¡Gracias por elegirnos!
+        </p>
+        <Link
+          href="/"
+          className="mt-5 rounded-xl bg-gold px-5 py-2.5 text-sm font-extrabold text-navy-deep transition hover:bg-gold-hover"
+        >
+          Volver a la carta
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-navy-deep px-4 pb-12 pt-5 text-[#F8FAFC]">
       <div className="mx-auto max-w-lg space-y-5">
@@ -191,7 +229,26 @@ export function OrderTrackingClient({
             <ArrowLeft className="h-4 w-4" />
             Volver a la carta
           </Link>
-          <CampeonesEmblem className="h-9 w-9" />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={chime.toggle}
+              aria-pressed={chime.enabled}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                chime.enabled
+                  ? "border-celeste/50 bg-celeste/10 text-[#F8FAFC] hover:border-celeste"
+                  : "border-navy-border bg-navy-surface text-celeste-soft hover:border-celeste"
+              }`}
+            >
+              {chime.enabled ? (
+                <Bell className="h-4 w-4 text-celeste" />
+              ) : (
+                <BellOff className="h-4 w-4" />
+              )}
+              {chime.enabled ? "Aviso con sonido" : "Sonido apagado"}
+            </button>
+            <CampeonesEmblem className="h-9 w-9" />
+          </div>
         </div>
 
         <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
@@ -204,13 +261,22 @@ export function OrderTrackingClient({
             </span>
           </div>
 
-          <div className={`mt-4 flex items-start gap-3 rounded-xl border p-3.5 ${meta.tone}`}>
+          <div
+            role="status"
+            aria-live="polite"
+            className={`mt-4 flex items-start gap-3 rounded-xl border p-3.5 ${meta.tone}`}
+          >
             <StatusIcon className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="text-sm font-extrabold">{meta.label}</p>
               <p className="mt-0.5 text-xs opacity-90">{meta.hint}</p>
             </div>
           </div>
+          {chime.enabled && !chime.unlocked && order.status !== "completed" && order.status !== "cancelled" && (
+            <p className="mt-2 text-xs text-celeste-soft">
+              Tocá la pantalla una vez y te avisamos con un sonido cuando cambie el estado.
+            </p>
+          )}
 
           {/* Trazado visual paso a paso desde el pedido hasta la entrega */}
           {order.status !== "cancelled" && (

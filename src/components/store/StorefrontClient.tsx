@@ -14,6 +14,7 @@ import { useAppState } from "@/hooks/useAppState";
 import { doesProductIncludeFries } from "@/lib/burger-modules";
 import { formatARS } from "@/lib/format";
 import { rememberRecentOrder } from "@/lib/recent-orders";
+import { buildTrackingPath } from "@/lib/site";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
@@ -139,7 +140,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
     rememberRecentOrder({ code: order.code, k: order.id, created_at: order.created_at });
     const waUrl = buildWhatsappUrl(settings.whatsapp_number, order.whatsapp_message);
     window.open(waUrl, "_blank", "noopener,noreferrer");
-    router.push(`/p/${order.code}?k=${encodeURIComponent(order.id)}`);
+    router.push(buildTrackingPath(order.code, order.id));
   };
 
   const featuredRefuerzo = refuerzos[0] ?? null;
