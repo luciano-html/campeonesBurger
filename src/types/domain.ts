@@ -86,7 +86,13 @@ export interface StoreSettings {
 
 export type FulfillmentType = "delivery" | "pickup";
 export type PaymentMethod = "transfer" | "cash";
-export type OrderStatus = "pending_wsp" | "preparing" | "delivering" | "completed" | "cancelled";
+export type OrderStatus =
+  | "pending_wsp"
+  | "preparing"
+  | "ready_pickup"
+  | "delivering"
+  | "completed"
+  | "cancelled";
 
 export interface OrderItem {
   productId: string;

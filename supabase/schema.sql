@@ -68,7 +68,7 @@ create table if not exists public.orders (
   subtotal integer not null,
   delivery_fee integer not null default 0,
   total integer not null,
-  status text not null default 'pending_wsp' check (status in ('pending_wsp', 'preparing', 'delivering', 'completed', 'cancelled')),
+  status text not null default 'pending_wsp' check (status in ('pending_wsp', 'preparing', 'ready_pickup', 'delivering', 'completed', 'cancelled')),
   whatsapp_message text not null,
   wsp_confirmed boolean not null default false,
   closure_id text,
@@ -82,6 +82,9 @@ alter table public.orders add column if not exists delivery_zone_id text;
 alter table public.orders add column if not exists delivery_zone_name text;
 alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
 alter table public.orders add column if not exists closure_id text;
+alter table public.orders drop constraint if exists orders_status_check;
+alter table public.orders add constraint orders_status_check
+  check (status in ('pending_wsp', 'preparing', 'ready_pickup', 'delivering', 'completed', 'cancelled'));
 
 create table if not exists public.cash_closures (
   id text primary key,

@@ -26,42 +26,62 @@ interface OrderTrackingClientProps {
   pickupAddress: string;
 }
 
-const STATUS_META = {
-  pending_wsp: {
-    label: "Esperando tu mensaje en WhatsApp",
-    hint: "Enviá el mensaje prearmado al WhatsApp del negocio para que confirmemos tu pedido y pase a plancha.",
-    tone: "border-amber-400/45 bg-amber-500/10 text-amber-200",
-    icon: Clock,
-  },
-  preparing: {
-    label: "En preparación en plancha",
-    hint: "¡Confirmado! Tu pedido ya está en cocina.",
-    tone: "border-celeste/50 bg-celeste/15 text-celeste",
-    icon: ChefHat,
-  },
-  delivering: {
-    label: "En reparto / Listo para retirar",
-    hint: "Tu pedido salió de cocina y está en camino con el cadete (o listo en el mostrador).",
-    tone: "border-sky-400/50 bg-sky-500/15 text-sky-200",
-    icon: Truck,
-  },
-  completed: {
-    label: "Entregado",
-    hint: "Tu pedido fue entregado. ¡Buen provecho!",
-    tone: "border-emerald-400/50 bg-emerald-500/15 text-emerald-200",
-    icon: CheckCircle2,
-  },
-  cancelled: {
-    label: "Cancelado",
-    hint: "Este pedido fue cancelado desde el mostrador.",
-    tone: "border-red-400/50 bg-red-500/15 text-red-200",
-    icon: Clock,
-  },
-};
+function getStatusMeta(order: Order) {
+  if (
+    order.status === "ready_pickup" ||
+    (order.status === "delivering" && order.fulfillment_type === "pickup")
+  ) {
+    return {
+      label: "Listo para retirar en el local",
+      hint: "¡Tu pedido ya salió de cocina! Podés pasar a retirarlo por el mostrador.",
+      tone: "border-sky-400/50 bg-sky-500/15 text-sky-200",
+      icon: Store,
+    };
+  }
+
+  switch (order.status) {
+    case "pending_wsp":
+      return {
+        label: "Esperando tu mensaje en WhatsApp",
+        hint: "Enviá el mensaje prearmado al WhatsApp del negocio para que confirmemos tu pedido y pase a plancha.",
+        tone: "border-amber-400/45 bg-amber-500/10 text-amber-200",
+        icon: Clock,
+      };
+    case "preparing":
+      return {
+        label: "En preparación en plancha",
+        hint: "¡Confirmado! Tu pedido ya está en cocina.",
+        tone: "border-celeste/50 bg-celeste/15 text-celeste",
+        icon: ChefHat,
+      };
+    case "delivering":
+      return {
+        label: "En reparto",
+        hint: "Tu pedido salió de cocina y está en camino con el cadete.",
+        tone: "border-sky-400/50 bg-sky-500/15 text-sky-200",
+        icon: Truck,
+      };
+    case "completed":
+      return {
+        label: "Entregado",
+        hint: "Tu pedido fue entregado. ¡Buen provecho!",
+        tone: "border-emerald-400/50 bg-emerald-500/15 text-emerald-200",
+        icon: CheckCircle2,
+      };
+    case "cancelled":
+      return {
+        label: "Cancelado",
+        hint: "Este pedido fue cancelado desde el mostrador.",
+        tone: "border-red-400/50 bg-red-500/15 text-red-200",
+        icon: Clock,
+      };
+  }
+}
 
 const STEP_INDEX: Record<OrderStatus, number> = {
   pending_wsp: 0,
   preparing: 1,
+  ready_pickup: 2,
   delivering: 2,
   completed: 3,
   cancelled: -1,
@@ -104,7 +124,7 @@ export function OrderTrackingClient({
     return () => window.clearInterval(timer);
   }, [order.code]);
 
-  const meta = STATUS_META[order.status];
+  const meta = getStatusMeta(order);
   const StatusIcon = meta.icon;
   const currentStepIdx = STEP_INDEX[order.status];
   const waUrl = buildWhatsappUrl(liveWhatsapp, order.whatsapp_message);

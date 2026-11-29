@@ -708,6 +708,20 @@ export async function updateOrderFields(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Order;
+      if (
+        error &&
+        patch.status === "ready_pickup" &&
+        (error.message?.toLowerCase().includes("orders_status_check") ||
+          error.message?.toLowerCase().includes("check constraint"))
+      ) {
+        const retry = await supabase
+          .from("orders")
+          .update({ ...patch, status: "delivering" as OrderStatus, updated_at: now })
+          .eq("code", cleanCode)
+          .select("*")
+          .maybeSingle();
+        if (!retry.error && retry.data) return retry.data as Order;
+      }
       if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
         throw new Error("Falta ejecutar la migración SQL de wsp_confirmed en Supabase.");
       }

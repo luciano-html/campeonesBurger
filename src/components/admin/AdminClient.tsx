@@ -752,7 +752,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
     [preparingOrders]
   );
   const deliveringOrders = useMemo(
-    () => sortOrdersOldestFirst(filteredOrders.filter((o) => o.status === "delivering")),
+    () =>
+      sortOrdersOldestFirst(
+        filteredOrders.filter(
+          (o) =>
+            (o.status === "delivering" || o.status === "ready_pickup") &&
+            o.fulfillment_type === "delivery"
+        )
+      ),
+    [filteredOrders]
+  );
+  const readyPickupOrders = useMemo(
+    () =>
+      sortOrdersOldestFirst(
+        filteredOrders.filter(
+          (o) =>
+            (o.status === "ready_pickup" || o.status === "delivering") &&
+            o.fulfillment_type === "pickup"
+        )
+      ),
     [filteredOrders]
   );
   const completedOrders = filteredOrders.filter((o) => o.status === "completed" && !o.closure_id);
@@ -760,6 +778,22 @@ export function AdminClient({ initialState }: AdminClientProps) {
     (o) => o.status === "completed" && !o.closure_id
   );
   const unclosedTotal = unclosedDeliveredOrders.reduce((sum, o) => sum + o.total, 0);
+  const inFlightForClosure = useMemo(
+    () => ({
+      preparing: orders.filter((o) => o.status === "preparing").length,
+      delivering: orders.filter(
+        (o) =>
+          (o.status === "delivering" || o.status === "ready_pickup") &&
+          o.fulfillment_type === "delivery"
+      ).length,
+      readyPickup: orders.filter(
+        (o) =>
+          (o.status === "ready_pickup" || o.status === "delivering") &&
+          o.fulfillment_type === "pickup"
+      ).length,
+    }),
+    [orders]
+  );
 
   const minZonePrice = useMemo(() => {
     if (settings.delivery_zones?.length) {
@@ -1051,7 +1085,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     : "text-celeste-soft"
                 }`}
               >
-                Entreg. ({completedOrders.length})
+                Entreg. ({readyPickupOrders.length + completedOrders.length})
               </button>
             </div>
 
@@ -1131,8 +1165,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         busy={busyOrderCode === order.code}
                         onRevert={() => handleOrderStatus(order.code, "pending_wsp")}
                         revertLabel="Volver a Pendiente WSP/MOSTRADOR"
-                        onAdvance={() => handleOrderStatus(order.code, "delivering")}
-                        advanceLabel="Pasar a En reparto"
+                        onAdvance={() =>
+                          handleOrderStatus(
+                            order.code,
+                            order.fulfillment_type === "delivery" ? "delivering" : "ready_pickup"
+                          )
+                        }
+                        advanceLabel={
+                          order.fulfillment_type === "delivery"
+                            ? "Enviar a reparto"
+                            : "Por entregar"
+                        }
+                        onQuickAdvance={
+                          order.fulfillment_type === "pickup"
+                            ? () => handleOrderStatus(order.code, "completed")
+                            : undefined
+                        }
+                        quickAdvanceLabel={
+                          order.fulfillment_type === "pickup" ? "Ya entregado" : undefined
+                        }
                         onEdit={() => setEditingOrder(order)}
                         onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
@@ -1142,7 +1193,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 </div>
               </section>
 
-              {/* Columna 3: En reparto */}
+              {/* Columna 3: En reparto (exclusiva Delivery) */}
               <section
                 className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
                   mobileColumn !== "delivering" ? "hidden lg:block" : ""
@@ -1160,7 +1211,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
                   {deliveringOrders.length === 0 ? (
-                    <EmptyColumn text="Sin pedidos en viaje." />
+                    <EmptyColumn text="Sin deliveries en viaje." />
                   ) : (
                     deliveringOrders.map((order) => (
                       <OrderCard
@@ -1180,14 +1231,14 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 </div>
               </section>
 
-              {/* Columna 4: Entregado */}
+              {/* Columna 4: Por entregar en local + Entregado */}
               <section
                 className={`rounded-lg border border-navy-border bg-[#071426] p-3 ${
                   mobileColumn !== "completed" ? "hidden lg:block" : ""
                 }`}
               >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-navy-border pb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F8FAFC]">
                       <span className="h-2 w-2 rounded-full bg-emerald-400" />
                       Entregado
@@ -1195,6 +1246,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     <span className="text-xs font-bold text-celeste-soft tabular-nums">
                       {completedOrders.length}
                     </span>
+                    {readyPickupOrders.length > 0 && (
+                      <span className="rounded border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 tabular-nums">
+                        {readyPickupOrders.length} por entregar
+                      </span>
+                    )}
                   </div>
 
                   <button
@@ -1209,22 +1265,81 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   </button>
                 </div>
 
-                <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                <div className="space-y-3 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
+                  {readyPickupOrders.length > 0 && (
+                    <div className="space-y-2 rounded-lg border border-amber-400/45 bg-amber-500/10 p-2.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-amber-400/25 pb-1.5">
+                        <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-200">
+                          <Store className="h-3.5 w-3.5 text-amber-300" />
+                          Por entregar en local
+                        </span>
+                        <span className="rounded bg-amber-400 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-navy-deep tabular-nums">
+                          {readyPickupOrders.length}
+                        </span>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {readyPickupOrders.map((order) => (
+                          <OrderCard
+                            key={order.id}
+                            order={order}
+                            busy={busyOrderCode === order.code}
+                            onRevert={() => handleOrderStatus(order.code, "preparing")}
+                            revertLabel="Volver a En preparación"
+                            onAdvance={() => handleOrderStatus(order.code, "completed")}
+                            advanceLabel="Marcar Entregado"
+                            onEdit={() => setEditingOrder(order)}
+                            onDelete={() => setDeletingOrder(order)}
+                            onPrint={() => setTicketOrder(order)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {readyPickupOrders.length > 0 && (
+                    <div className="flex items-center justify-between border-t border-navy-border pt-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-300">
+                        Entregados
+                      </span>
+                      <span className="text-[11px] font-bold text-celeste-soft tabular-nums">
+                        {completedOrders.length}
+                      </span>
+                    </div>
+                  )}
+
                   {completedOrders.length === 0 ? (
-                    <EmptyColumn text="Sin pedidos entregados pendientes de cierre." />
+                    <EmptyColumn
+                      text={
+                        readyPickupOrders.length > 0
+                          ? "Todavía no hay pedidos entregados para cerrar caja."
+                          : "Sin pedidos entregados pendientes de cierre."
+                      }
+                    />
                   ) : (
-                    completedOrders.map((order) => (
-                      <OrderCard
-                        key={order.id}
-                        order={order}
-                        busy={busyOrderCode === order.code}
-                        onRevert={() => handleOrderStatus(order.code, "delivering")}
-                        revertLabel="Volver a En reparto"
-                        onEdit={() => setEditingOrder(order)}
-                        onDelete={() => setDeletingOrder(order)}
-                        onPrint={() => setTicketOrder(order)}
-                      />
-                    ))
+                    <div className="space-y-2.5">
+                      {completedOrders.map((order) => (
+                        <OrderCard
+                          key={order.id}
+                          order={order}
+                          busy={busyOrderCode === order.code}
+                          onRevert={() =>
+                            handleOrderStatus(
+                              order.code,
+                              order.fulfillment_type === "pickup" ? "ready_pickup" : "delivering"
+                            )
+                          }
+                          revertLabel={
+                            order.fulfillment_type === "pickup"
+                              ? "Volver a Por entregar en local"
+                              : "Volver a En reparto"
+                          }
+                          onEdit={() => setEditingOrder(order)}
+                          onDelete={() => setDeletingOrder(order)}
+                          onPrint={() => setTicketOrder(order)}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
               </section>
@@ -1811,6 +1926,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       <CloseCashDialog
         open={closeCashOpen}
         orders={unclosedDeliveredOrders}
+        inFlight={inFlightForClosure}
         products={products}
         adminPin={adminPin}
         onClose={() => setCloseCashOpen(false)}
@@ -1842,6 +1958,8 @@ function OrderCard({
   revertLabel,
   onAdvance,
   advanceLabel,
+  onQuickAdvance,
+  quickAdvanceLabel,
   onEdit,
   onDelete,
   onPrint,
@@ -1854,6 +1972,8 @@ function OrderCard({
   revertLabel?: string;
   onAdvance?: () => void;
   advanceLabel?: string;
+  onQuickAdvance?: () => void;
+  quickAdvanceLabel?: string;
   onEdit: () => void;
   onDelete: () => void;
   onPrint: () => void;
@@ -2078,6 +2198,18 @@ function OrderCard({
             className="flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:opacity-50"
           >
             {advanceLabel}
+          </button>
+        )}
+
+        {onQuickAdvance && quickAdvanceLabel && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onQuickAdvance}
+            className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <Check className="h-3.5 w-3.5" />
+            {quickAdvanceLabel}
           </button>
         )}
 
@@ -2732,6 +2864,7 @@ function MenuEditor({
 function CloseCashDialog({
   open,
   orders,
+  inFlight,
   products,
   adminPin,
   onClose,
@@ -2740,6 +2873,7 @@ function CloseCashDialog({
 }: {
   open: boolean;
   orders: Order[];
+  inFlight: { preparing: number; delivering: number; readyPickup: number };
   products: Product[];
   adminPin: string;
   onClose: () => void;
@@ -2851,8 +2985,28 @@ function CloseCashDialog({
           <p className="text-xs text-celeste-soft tabular-nums">
             Se archivarán en <strong className="text-[#F8FAFC]">Ganancias</strong> todos los
             pedidos entregados acumulados hasta este momento ({orders.length}{" "}
-            {orders.length === 1 ? "pedido" : "pedidos"}) y se limpiará la columna Entregado.
+            {orders.length === 1 ? "pedido" : "pedidos"}) y se limpiará Entregados.
           </p>
+
+          {(inFlight.readyPickup > 0 || inFlight.delivering > 0 || inFlight.preparing > 0) && (
+            <div className="rounded-xl border border-amber-400/45 bg-amber-500/10 p-3 text-xs text-amber-100 tabular-nums">
+              <p className="font-extrabold text-amber-200">
+                Hay pedidos todavía en curso que no ingresan en este cierre:
+              </p>
+              <p className="mt-1 text-amber-100/90">
+                {[
+                  inFlight.readyPickup > 0
+                    ? `${inFlight.readyPickup} por entregar en local`
+                    : null,
+                  inFlight.delivering > 0 ? `${inFlight.delivering} en reparto` : null,
+                  inFlight.preparing > 0 ? `${inFlight.preparing} en preparación` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                .
+              </p>
+            </div>
+          )}
 
           {/* Resumen financiero idéntico al cierre en Ganancias */}
           <div className="space-y-2 rounded-xl border border-navy-border bg-[#071426] p-3.5 text-xs tabular-nums">

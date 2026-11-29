@@ -54,6 +54,7 @@ export async function PATCH(
     const valid: OrderStatus[] = [
       "pending_wsp",
       "preparing",
+      "ready_pickup",
       "delivering",
       "completed",
       "cancelled",
