@@ -43,12 +43,19 @@ function getStatusMeta(order: Order) {
 
   switch (order.status) {
     case "pending_wsp":
-      return {
-        label: "Esperando tu mensaje en WhatsApp",
-        hint: "Enviá el mensaje prearmado al WhatsApp del negocio para que confirmemos tu pedido y pase a plancha.",
-        tone: "border-amber-400/45 bg-amber-500/10 text-amber-200",
-        icon: Clock,
-      };
+      return order.wsp_confirmed
+        ? {
+            label: "Pedido confirmado",
+            hint: "En breve pasa a la plancha.",
+            tone: "border-emerald-400/50 bg-emerald-500/15 text-emerald-200",
+            icon: CheckCircle2,
+          }
+        : {
+            label: "Recibimos tu pedido",
+            hint: "Confirmalo por WhatsApp: mandanos el mensaje prearmado o respondé el chat si ya te escribimos.",
+            tone: "border-amber-400/45 bg-amber-500/10 text-amber-200",
+            icon: Clock,
+          };
     case "preparing":
       return {
         label: "En preparación en plancha",
@@ -139,7 +146,11 @@ export function OrderTrackingClient({
       : 0;
 
   const progressSteps = [
-    { key: "pending_wsp", label: "Confirmar WSP", icon: MessageCircle },
+    {
+      key: "pending_wsp",
+      label: order.wsp_confirmed ? "Confirmado" : "Confirmar WSP",
+      icon: MessageCircle,
+    },
     { key: "preparing", label: "En plancha", icon: ChefHat },
     {
       key: "delivering",

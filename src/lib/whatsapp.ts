@@ -1,5 +1,11 @@
 import { formatARS } from "@/lib/format";
-import type { FulfillmentType, OrderItem, PaymentMethod, StoreSettings } from "@/types/domain";
+import type {
+  FulfillmentType,
+  OrderItem,
+  OrderStatus,
+  PaymentMethod,
+  StoreSettings,
+} from "@/types/domain";
 import { buildTrackingUrl } from "@/lib/site";
 
 interface BuildWhatsappMessageParams {
@@ -132,18 +138,25 @@ export function normalizeArgentinePhone(rawPhone: string): string {
   return `549${digits}`;
 }
 
+/**
+ * Mensaje del local al cliente. Antes de confirmar la venta (`wsp_confirmed`) solo pide
+ * confirmación; recién con el pedido confirmado se manda el link de seguimiento.
+ */
 export function buildCustomerWhatsappUrl(order: {
   id: string;
   code: string;
   customer_name: string;
   customer_phone: string;
   total: number;
+  status: OrderStatus;
+  wsp_confirmed?: boolean;
 }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
-  const message = [
-    `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`,
-    "",
-    `Podés consultar el estado de tu pedido acá: ${buildTrackingUrl(order)}`,
-  ].join("\n");
+  const isConfirmed = Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
+
+  const message = isConfirmed
+    ? `¡Tu pedido está confirmado! Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`
+    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`;
+
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
