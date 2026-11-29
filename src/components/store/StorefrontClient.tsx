@@ -2,9 +2,10 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
+import { ArrowUp, Clock, MapPin, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
+import { ComboCarousel } from "@/components/store/ComboCarousel";
 import { ProductDialog } from "@/components/store/ProductDialog";
 import { useAppState } from "@/hooks/useAppState";
 import { doesProductIncludeFries } from "@/lib/burger-modules";
@@ -143,33 +144,79 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
       {/* Filete cuadrillé celeste y blanco del packaging */}
       <div className="cb-cuadrille h-1.5 w-full" aria-hidden="true" />
 
-      {/* Cabecera compacta */}
-      <header className="sticky top-0 z-30 border-b border-navy-border bg-navy-deep/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <CampeonesEmblem className="h-10 w-10 shrink-0" />
-            <div className="min-w-0">
-              <p className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
-                Campeones Burger
-              </p>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-celeste-soft">
-                <span className="inline-flex min-w-0 items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
-                  <span className="truncate">{settings.pickup_address}</span>
-                </span>
-                <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      settings.is_open ? "bg-emerald-400" : "bg-red-400"
-                    }`}
-                  />
-                  {settings.is_open ? "Abierto" : "Cerrado ahora"}
-                </span>
+      {/* Cabecera y filtros pegajosos */}
+      <div className="sticky top-0 z-30 bg-navy-deep/95 backdrop-blur-md">
+        <header className="border-b border-navy-border">
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <CampeonesEmblem className="h-10 w-10 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
+                  Campeones Burger
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-celeste-soft">
+                  <span className="inline-flex min-w-0 items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
+                    <span className="truncate">{settings.pickup_address}</span>
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        settings.is_open ? "bg-emerald-400" : "bg-red-400"
+                      }`}
+                    />
+                    {settings.is_open ? "Abierto" : "Cerrado ahora"}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
+        </header>
+  {(combos.length > 0 || filterCategories.length > 0) && (
+    <nav aria-label="Categorías del menú" className="border-b border-navy-border py-2.5">
+      <div className="mx-auto flex max-w-4xl items-center gap-2 px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        {combos.length > 0 && (
+                          <a
+                            href="#combos"
+                            className="shrink-0 rounded-full border border-gold/45 bg-gold/15 px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:bg-gold/25"
+                          >
+                            Combos ({combos.length})
+                          </a>
+                        )}
+                        {filterCategories.map((cat) => {
+                          const count = productsByCategory.get(cat.id)?.length ?? 0;
+                          const isMainBurgers = cat.id === "titulares";
+                          return (
+                            <a
+                              key={cat.id}
+                              href={`#${cat.id}`}
+                              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition ${
+                                isMainBurgers
+                                  ? "border-celeste/45 bg-celeste/15 hover:bg-celeste/25"
+                                  : "border-navy-border bg-navy-surface hover:border-celeste"
+                              }`}
+                            >
+                              {getCategoryTitle(cat)} ({count})
+                            </a>
+                          );
+                        })}
+          <span className="ml-auto hidden shrink-0 pl-2 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
+            Envío por zona desde {formatARS(minDeliveryFee)} · Retiro gratis
+          </span>
         </div>
-      </header>
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gold/45 bg-gold/10 px-3 py-1.5 text-xs font-bold text-gold transition hover:bg-gold/20"
+        >
+          <ArrowUp className="h-3.5 w-3.5" />
+          Subir
+        </button>
+      </div>
+    </nav>
+  )}
+      </div>
 
       <main className="mx-auto max-w-4xl px-4 pt-4">
         {!settings.is_open && (
@@ -186,7 +233,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
         {/* PRIMERO EN LA TIENDA: Combos y Promos */}
         {combos.length > 0 && (
-          <section id="combos" className="mb-6 scroll-mt-24">
+          <section id="combos" className="mb-6 scroll-mt-52">
             <div className="mb-3 flex items-baseline justify-between gap-2">
               <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
                 Combos y Promos
@@ -292,7 +339,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 );
               })()
             ) : (
-              <div className="grid gap-3 md:grid-cols-2">
+              <ComboCarousel count={combos.length}>
                 {combos.map((combo) => {
                   const v = combo.variants[0];
                   const comboSummary = formatComboSummary(combo.combo_items, 1, products);
@@ -308,7 +355,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                   return (
                     <article
                       key={combo.id}
-                      className={`flex gap-3.5 rounded-2xl border p-3.5 shadow-lg transition ${
+                      className={`flex w-full shrink-0 snap-start gap-3.5 rounded-2xl border p-3.5 shadow-lg transition md:w-[calc(50%-0.375rem)] ${
                         combo.is_available
                           ? "border-gold/45 bg-navy-surface hover:border-gold"
                           : "border-navy-border/50 bg-navy-surface/50 opacity-60"
@@ -382,7 +429,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                     </article>
                   );
                 })}
-              </div>
+              </ComboCarousel>
             )}
           </section>
         )}
@@ -480,52 +527,13 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           </section>
         )}
 
-        {/* Navegación rápida por categoría */}
-        {(combos.length > 0 || filterCategories.length > 0) && (
-          <nav
-            aria-label="Categorías del menú"
-            className="mt-4 border-y border-navy-border bg-navy-deep py-2.5"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              {combos.length > 0 && (
-                <a
-                  href="#combos"
-                  className="shrink-0 rounded-full border border-gold/45 bg-gold/15 px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:bg-gold/25"
-                >
-                  Combos ({combos.length})
-                </a>
-              )}
-              {filterCategories.map((cat) => {
-                const count = productsByCategory.get(cat.id)?.length ?? 0;
-                const isMainBurgers = cat.id === "titulares";
-                return (
-                  <a
-                    key={cat.id}
-                    href={`#${cat.id}`}
-                    className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold text-[#F8FAFC] transition ${
-                      isMainBurgers
-                        ? "border-celeste/45 bg-celeste/15 hover:bg-celeste/25"
-                        : "border-navy-border bg-navy-surface hover:border-celeste"
-                    }`}
-                  >
-                    {getCategoryTitle(cat)} ({count})
-                  </a>
-                );
-              })}
-              <span className="ml-auto hidden shrink-0 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
-                Envío por zona desde {formatARS(minDeliveryFee)} · Retiro gratis
-              </span>
-            </div>
-          </nav>
-        )}
-
         {/* Secciones dinámicas del menú */}
         {filterCategories.map((cat) => {
           const items = productsByCategory.get(cat.id) ?? [];
           const isBurgersMode = cat.pricing_mode === "burgers";
 
           return (
-            <section key={cat.id} id={cat.id} className="mt-7 scroll-mt-32">
+            <section key={cat.id} id={cat.id} className="mt-7 scroll-mt-52">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
                   {getCategoryTitle(cat)}
