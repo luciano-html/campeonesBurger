@@ -81,6 +81,7 @@ export async function PATCH(
     const body = (await request.json()) as {
       status?: OrderStatus;
       wsp_confirmed?: boolean;
+      wsp_requested?: boolean;
     };
     const valid: OrderStatus[] = [
       "pending_wsp",
@@ -90,7 +91,7 @@ export async function PATCH(
       "completed",
       "cancelled",
     ];
-    const patch: { status?: OrderStatus; wsp_confirmed?: boolean } = {};
+    const patch: { status?: OrderStatus; wsp_confirmed?: boolean; wsp_requested?: boolean } = {};
     if (body.status !== undefined) {
       if (!valid.includes(body.status)) {
         return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
@@ -100,7 +101,14 @@ export async function PATCH(
     if (typeof body.wsp_confirmed === "boolean") {
       patch.wsp_confirmed = body.wsp_confirmed;
     }
-    if (patch.status === undefined && patch.wsp_confirmed === undefined) {
+    if (typeof body.wsp_requested === "boolean") {
+      patch.wsp_requested = body.wsp_requested;
+    }
+    if (
+      patch.status === undefined &&
+      patch.wsp_confirmed === undefined &&
+      patch.wsp_requested === undefined
+    ) {
       return NextResponse.json({ error: "Sin cambios válidos" }, { status: 400 });
     }
 

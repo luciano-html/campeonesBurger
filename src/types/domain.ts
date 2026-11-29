@@ -129,6 +129,8 @@ export interface Order {
   status: OrderStatus;
   whatsapp_message: string;
   wsp_confirmed?: boolean;
+  /** El empleado ya mandó por WhatsApp el pedido de confirmación al cliente. */
+  wsp_requested?: boolean;
   closure_id?: string | null;
   created_at: string;
   updated_at: string;

@@ -80,6 +80,7 @@ create table if not exists public.orders (
   status text not null default 'pending_wsp' check (status in ('pending_wsp', 'preparing', 'ready_pickup', 'delivering', 'completed', 'cancelled')),
   whatsapp_message text not null,
   wsp_confirmed boolean not null default false,
+  wsp_requested boolean not null default false,
   closure_id text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -90,6 +91,7 @@ alter table public.orders add column if not exists source text not null default 
 alter table public.orders add column if not exists delivery_zone_id text;
 alter table public.orders add column if not exists delivery_zone_name text;
 alter table public.orders add column if not exists wsp_confirmed boolean not null default false;
+alter table public.orders add column if not exists wsp_requested boolean not null default false;
 alter table public.orders add column if not exists closure_id text;
 alter table public.orders drop constraint if exists orders_status_check;
 alter table public.orders add constraint orders_status_check

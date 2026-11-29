@@ -731,7 +731,7 @@ export async function getOrderByCode(code: string): Promise<Order | null> {
 
 export async function updateOrderFields(
   code: string,
-  patch: { status?: OrderStatus; wsp_confirmed?: boolean }
+  patch: { status?: OrderStatus; wsp_confirmed?: boolean; wsp_requested?: boolean }
 ): Promise<Order | null> {
   const cleanCode = code.toUpperCase().replace(/^#/, "");
   const now = new Date().toISOString();
@@ -760,6 +760,9 @@ export async function updateOrderFields(
           .maybeSingle();
         if (!retry.error && retry.data) return retry.data as Order;
       }
+      if (error && error.message?.toLowerCase().includes("wsp_requested")) {
+        throw new Error("Falta ejecutar la migración SQL de wsp_requested en Supabase.");
+      }
       if (error && error.message?.toLowerCase().includes("wsp_confirmed")) {
         throw new Error("Falta ejecutar la migración SQL de wsp_confirmed en Supabase.");
       }
@@ -776,6 +779,9 @@ export async function updateOrderFields(
     if (patch.status) order.status = patch.status;
     if (typeof patch.wsp_confirmed === "boolean") {
       order.wsp_confirmed = patch.wsp_confirmed;
+    }
+    if (typeof patch.wsp_requested === "boolean") {
+      order.wsp_requested = patch.wsp_requested;
     }
     order.updated_at = now;
     await writeLocalDb(db);
@@ -1159,6 +1165,7 @@ function sanitizeOrderSnapshot(raw: Order): Order {
     status: ORDER_STATUS_VALUES.includes(raw.status) ? raw.status : "pending_wsp",
     whatsapp_message: sanitizeText(raw.whatsapp_message, 4000),
     wsp_confirmed: Boolean(raw.wsp_confirmed),
+    wsp_requested: Boolean(raw.wsp_requested),
     closure_id: raw.closure_id ? sanitizeText(raw.closure_id, 64) || null : null,
     created_at: safeIsoDate(raw.created_at),
     updated_at: new Date().toISOString(),

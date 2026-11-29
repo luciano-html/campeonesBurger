@@ -391,6 +391,23 @@ export function AdminClient({ initialState }: AdminClientProps) {
     void handleToggleWspConfirmed(order.code, true);
   };
 
+  const handleMarkWspRequested = async (code: string) => {
+    try {
+      const res = await fetch(`/api/orders/${code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", "x-admin-pin": adminPin },
+        body: JSON.stringify({ wsp_requested: true }),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (res.ok) await refresh();
+    } catch {
+      // Si falla, el botón simplemente no cambia de color; el mensaje igual se abrió en WhatsApp.
+    }
+  };
+
   const handleToggleWspConfirmed = async (code: string, nextConfirmed: boolean) => {
     setBusyOrderCode(code);
     try {
@@ -1148,6 +1165,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                           handleToggleWspConfirmed(order.code, !order.wsp_confirmed)
                         }
                         onConfirmSale={() => handleConfirmSaleAndSendLink(order)}
+                        onRequestSent={() => void handleMarkWspRequested(order.code)}
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
                         advanceLabel="Confirmar a cocina"
                         advanceDisabledReason={
@@ -1986,6 +2004,7 @@ function OrderCard({
   busy,
   onToggleWsp,
   onConfirmSale,
+  onRequestSent,
   advanceDisabledReason,
   onRevert,
   revertLabel,
@@ -2002,6 +2021,7 @@ function OrderCard({
   busy: boolean;
   onToggleWsp?: () => void;
   onConfirmSale?: () => void;
+  onRequestSent?: () => void;
   advanceDisabledReason?: string;
   onRevert?: () => void;
   revertLabel?: string;
@@ -2234,42 +2254,59 @@ function OrderCard({
             )}
           </p>
 
-          {order.wsp_confirmed ? (
-            hasPhone && (
+          <div className="space-y-2">
+            {hasPhone && (
+              <a
+                href={buildCustomerWhatsappUrl(order, { confirmed: false })}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  if (!order.wsp_requested && !order.wsp_confirmed) onRequestSent?.();
+                }}
+                className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                  order.wsp_requested || order.wsp_confirmed
+                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                    : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
+                }`}
+              >
+                {order.wsp_requested || order.wsp_confirmed ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <MessageCircle className="h-4 w-4" />
+                )}
+                1. Pedir confirmación por WSP
+              </a>
+            )}
+            {hasPhone && order.wsp_confirmed ? (
               <a
                 href={buildCustomerWhatsappUrl(order, { confirmed: true })}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"
               >
-                <MessageCircle className="h-4 w-4" />
-                Reenviar link de seguimiento por WSP
+                <Check className="h-4 w-4" />
+                2. Cliente confirmó · reenviar link
               </a>
-            )
-          ) : (
-            <div className="space-y-2">
-              {hasPhone && (
-                <a
-                  href={buildCustomerWhatsappUrl(order)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500/25 px-3 py-2 text-xs font-extrabold text-emerald-100 transition hover:bg-emerald-500/35"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  1. Pedir confirmación por WSP
-                </a>
-              )}
+            ) : (
               <button
                 type="button"
                 disabled={busy}
-                onClick={onConfirmSale ?? onToggleWsp}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400 disabled:opacity-50"
+                onClick={order.wsp_confirmed ? undefined : (onConfirmSale ?? onToggleWsp)}
+                className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
+                  order.wsp_confirmed
+                    ? "border-emerald-400/60 bg-emerald-500 text-navy-deep"
+                    : "border-red-400/50 bg-red-500/15 text-red-100 hover:bg-red-500/25"
+                }`}
               >
                 <Check className="h-4 w-4" />
-                {hasPhone ? "2. El cliente confirmó · enviar link" : "Marcar venta confirmada"}
+                {order.wsp_confirmed
+                  ? "2. Cliente confirmó"
+                  : hasPhone
+                    ? "2. El cliente confirmó · enviar link"
+                    : "Marcar venta confirmada"}
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       )}
 
