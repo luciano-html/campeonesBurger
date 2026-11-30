@@ -372,7 +372,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
               {isBurgersMode ? (
                 <div className="grid gap-3 md:grid-cols-2">
-                  {items.map((burger) => {
+                  {items.map((burger, index) => {
                     const lowestPrice = Math.min(...burger.variants.map((v) => v.price));
                     const lowestCompare = burger.variants[0]?.compareAtPrice;
                     const burgerIncludesFries = doesProductIncludeFries(
@@ -383,7 +383,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                     return (
                       <article
                         key={burger.id}
-                        className={`flex gap-3.5 rounded-2xl border p-3 transition ${
+                        style={{ "--cb-i": index } as React.CSSProperties}
+                        className={`cb-reveal flex gap-3.5 rounded-2xl border p-3 transition ${
                           burger.is_available
                             ? "border-navy-border bg-navy-surface hover:border-celeste/45"
                             : "border-navy-border/50 bg-navy-surface/50 opacity-60"
@@ -464,12 +465,13 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 </div>
               ) : (
                 <div className="grid gap-3 md:grid-cols-3">
-                  {items.map((item) => {
+                  {items.map((item, index) => {
                     const v = item.variants[0];
                     return (
                       <article
                         key={item.id}
-                        className={`flex gap-3.5 rounded-2xl border p-3 md:flex-col ${
+                        style={{ "--cb-i": index } as React.CSSProperties}
+                        className={`cb-reveal flex gap-3.5 rounded-2xl border p-3 md:flex-col ${
                           item.is_available
                             ? "border-navy-border bg-navy-surface hover:border-celeste/45"
                             : "border-navy-border/50 bg-navy-surface/50 opacity-60"
@@ -549,7 +551,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
       {/* Barra fija inferior de carrito */}
       {cartCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-navy-border bg-navy-deep/95 px-4 py-3 backdrop-blur-md">
+        <div className="cb-cart-bar fixed inset-x-0 bottom-0 z-30 border-t border-navy-border bg-navy-deep/95 px-4 py-3 backdrop-blur-md">
           <div className="mx-auto max-w-4xl">
             <button
               type="button"
@@ -558,7 +560,10 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
               className="flex w-full items-center justify-between rounded-2xl bg-gold px-4 py-3.5 text-navy-deep shadow-lg transition hover:bg-gold-hover active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft"
             >
               <span className="inline-flex items-center gap-2.5 text-sm font-extrabold">
-                <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-navy-deep px-1.5 text-xs font-extrabold text-gold tabular-nums">
+                <span
+                  key={cartCount}
+                  className="cb-pop flex h-6 min-w-6 items-center justify-center rounded-full bg-navy-deep px-1.5 text-xs font-extrabold text-gold tabular-nums"
+                >
                   {cartCount}
                 </span>
                 <ShoppingBag className="h-4 w-4" />

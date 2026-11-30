@@ -219,7 +219,7 @@ export function OrderTrackingClient({
   }
 
   return (
-    <div className="min-h-screen bg-navy-deep px-4 pb-12 pt-5 text-[#F8FAFC]">
+    <div className="cb-page-in min-h-screen bg-navy-deep px-4 pb-12 pt-5 text-[#F8FAFC]">
       <div className="mx-auto max-w-lg space-y-5">
         <div className="flex items-center justify-between">
           <Link

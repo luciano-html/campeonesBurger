@@ -132,3 +132,71 @@ dialog::backdrop {
     display: none !important;
   }
 }
+
+
+/* ---------- Animaciones de la tienda (solo clientes; el panel /admin no las usa) ----------
+   Solo opacity/transform, 200-450 ms. Se apagan con prefers-reduced-motion. */
+@keyframes cb-fade-up {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cb-slide-up {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: none; }
+}
+@keyframes cb-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+@keyframes cb-dialog-in {
+  from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes cb-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cb-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Tarjetas de platos: entrada escalonada (máx. 8 pasos de 50 ms) */
+.cb-reveal {
+  animation: cb-fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--cb-i, 0), 8) * 50ms);
+}
+/* Barra del carrito: sube desde abajo la primera vez que hay productos */
+.cb-cart-bar {
+  animation: cb-slide-up 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Contador del carrito: "pop" cada vez que cambia (se remonta con key) */
+.cb-pop {
+  animation: cb-pop 320ms ease-out;
+}
+/* Modales de la tienda */
+dialog.cb-dialog[open] {
+  animation: cb-dialog-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+dialog.cb-dialog[open]::backdrop {
+  animation: cb-backdrop-in 220ms ease-out;
+}
+/* Seguimiento del pedido: fundido de entrada */
+.cb-page-in {
+  animation: cb-page-in 350ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cb-reveal,
+  .cb-cart-bar,
+  .cb-pop,
+  .cb-page-in,
+  dialog.cb-dialog[open],
+  dialog.cb-dialog[open]::backdrop {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}

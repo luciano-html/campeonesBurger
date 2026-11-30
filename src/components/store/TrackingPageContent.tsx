@@ -6,7 +6,7 @@ import { isTrackingExpired, shortTrackingKey } from "@/lib/site";
 
 function TrackingMessage({ title, body }: { title: string; body: string }) {
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-navy-deep px-4 text-center text-[#F8FAFC]">
+    <main className="cb-page-in flex min-h-screen flex-col items-center justify-center bg-navy-deep px-4 text-center text-[#F8FAFC]">
       <h1 className="font-display text-3xl font-extrabold uppercase">{title}</h1>
       <p className="mt-2 max-w-sm text-sm text-celeste-soft">{body}</p>
       <Link
