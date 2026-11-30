@@ -6,6 +6,7 @@ import type {
   PaymentMethod,
   StoreSettings,
 } from "@/types/domain";
+import { getDeliveryFromPrice } from "@/lib/delivery";
 import { buildTrackingUrl } from "@/lib/site";
 
 interface BuildWhatsappMessageParams {
@@ -52,7 +53,11 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
 
   if (fulfillmentType === "delivery") {
     const zoneLabel = deliveryZoneName?.trim() ? ` — ${deliveryZoneName.trim()}` : "";
-    lines.push(`*Entrega:* Delivery${zoneLabel} (${formatARS(deliveryFee)})`);
+    lines.push(
+      deliveryFee > 0
+        ? `*Entrega:* Delivery${zoneLabel} (${formatARS(deliveryFee)})`
+        : "*Entrega:* Delivery (envío a confirmar)"
+    );
     lines.push(`*Dirección:* ${address || "-"}`);
     if (addressNotes?.trim()) {
       lines.push(`*Referencia:* ${addressNotes.trim()}`);
@@ -87,7 +92,9 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
   lines.push(`*Subtotal:* ${formatARS(subtotal)}`);
   if (fulfillmentType === "delivery") {
     lines.push(
-      `*Envío${deliveryZoneName?.trim() ? ` (${deliveryZoneName.trim()})` : ""}:* ${formatARS(deliveryFee)}`
+      deliveryFee > 0
+        ? `*Envío${deliveryZoneName?.trim() ? ` (${deliveryZoneName.trim()})` : ""}:* ${formatARS(deliveryFee)}`
+        : `*Envío:* a confirmar (desde ${formatARS(getDeliveryFromPrice(settings))})`
     );
   }
   lines.push(`*TOTAL: ${formatARS(total)}*`);
@@ -149,6 +156,7 @@ export function buildCustomerWhatsappUrl(order: {
   customer_phone: string;
   total: number;
   status: OrderStatus;
+  fulfillment_type?: FulfillmentType;
   wsp_confirmed?: boolean;
 }, options?: { confirmed?: boolean }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
@@ -157,7 +165,7 @@ export function buildCustomerWhatsappUrl(order: {
 
   const message = isConfirmed
     ? `¡Tu pedido está confirmado! Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`
-    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web, ¿lo confirmamos?`;
+    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web${order.fulfillment_type === "delivery" ? " (el costo del envío te lo pasamos por acá)" : ""}, ¿lo confirmamos?`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }

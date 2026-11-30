@@ -12,6 +12,7 @@ import { ProductDialog } from "@/components/store/ProductDialog";
 import { ScrollTopButton } from "@/components/store/ScrollTopButton";
 import { useAppState } from "@/hooks/useAppState";
 import { doesProductIncludeFries } from "@/lib/burger-modules";
+import { getDeliveryFromPrice } from "@/lib/delivery";
 import { formatARS } from "@/lib/format";
 import { rememberRecentOrder } from "@/lib/recent-orders";
 import { buildTrackingPath } from "@/lib/site";
@@ -66,17 +67,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
   const combos = useMemo(() => productsByCategory.get("combos") ?? [], [productsByCategory]);
   const refuerzos = useMemo(() => productsByCategory.get("refuerzos") ?? [], [productsByCategory]);
-  const availableFries = useMemo(
-    () => (productsByCategory.get("papas") ?? []).filter((p) => p.is_available),
-    [productsByCategory]
-  );
 
-  const minDeliveryFee = useMemo(() => {
-    if (settings.delivery_zones?.length) {
-      return Math.min(...settings.delivery_zones.map((z) => z.price));
-    }
-    return settings.delivery_fee;
-  }, [settings.delivery_zones, settings.delivery_fee]);
+  const minDeliveryFee = useMemo(() => getDeliveryFromPrice(settings), [settings]);
 
   const filterCategories = useMemo(
     () =>
@@ -217,7 +209,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                           );
                         })}
           <span className="ml-auto hidden shrink-0 pl-2 text-xs font-medium text-celeste-soft sm:inline tabular-nums">
-            Envío por zona desde {formatARS(minDeliveryFee)} · Retiro gratis
+            Envío desde {formatARS(minDeliveryFee)} · Retiro gratis
           </span>
         </div>
       </div>
@@ -544,7 +536,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         <footer className="mt-12 border-t border-navy-border pt-6 text-center text-xs text-celeste-soft tabular-nums">
           <p className="font-bold text-[#F8FAFC]">Campeones Burger · Santo Tomé, Santa Fe</p>
           <p className="mt-1">
-            {settings.schedule_label} · Envío por zona desde {formatARS(minDeliveryFee)}
+            {settings.schedule_label} · Envío desde {formatARS(minDeliveryFee)}
           </p>
         </footer>
       </main>
@@ -582,8 +574,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
         product={selectedProduct}
         allProducts={products}
         categories={settings.categories}
-        friesProducts={availableFries}
-        comboPapasDiscountPct={settings.combo_papas_discount_pct ?? 10}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
       />

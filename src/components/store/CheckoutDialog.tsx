@@ -3,11 +3,11 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Copy, MapPin, Minus, Plus, Send, Store, Trash2, Truck, X } from "lucide-react";
 import {
-  DEFAULT_DELIVERY_ZONES,
   doesProductIncludeFries,
   mergeRemovedIntoComment,
 } from "@/lib/burger-modules";
 import { resolveComboComponents } from "@/lib/combos";
+import { getDeliveryFromPrice } from "@/lib/delivery";
 import { formatARS } from "@/lib/format";
 import type {
   FulfillmentType,
@@ -57,14 +57,7 @@ export function CheckoutDialog({
   const notesId = useId();
   const cashId = useId();
 
-  const zones = useMemo(
-    () =>
-      settings.delivery_zones?.length ? settings.delivery_zones : DEFAULT_DELIVERY_ZONES,
-    [settings.delivery_zones]
-  );
-
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("delivery");
-  const [selectedZoneId, setSelectedZoneId] = useState<string>(zones[0]?.id ?? "centro");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("transfer");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -83,23 +76,15 @@ export function CheckoutDialog({
           customerName?: string;
           customerPhone?: string;
           address?: string;
-          deliveryZoneId?: string;
         };
         if (parsed.customerName) setCustomerName(parsed.customerName);
         if (parsed.customerPhone) setCustomerPhone(parsed.customerPhone);
         if (parsed.address) setAddress(parsed.address);
-        if (parsed.deliveryZoneId) setSelectedZoneId(parsed.deliveryZoneId);
       }
     } catch {
       // Ignora error de storage
     }
   }, []);
-
-  useEffect(() => {
-    if (!zones.some((z) => z.id === selectedZoneId) && zones[0]) {
-      setSelectedZoneId(zones[0].id);
-    }
-  }, [zones, selectedZoneId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -138,15 +123,11 @@ export function CheckoutDialog({
     return () => dialog.removeEventListener("click", handleBackdropClick);
   }, []);
 
-  const selectedZone = useMemo(
-    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
-    [zones, selectedZoneId]
-  );
+  const deliveryFromPrice = useMemo(() => getDeliveryFromPrice(settings), [settings]);
 
   const subtotal = cart.reduce((acc, item) => acc + item.variant.price * item.quantity, 0);
-  const deliveryFee =
-    fulfillmentType === "delivery" ? selectedZone?.price ?? settings.delivery_fee : 0;
-  const total = subtotal + deliveryFee;
+  // El costo del envío no se suma acá: el local lo confirma por WhatsApp.
+  const total = subtotal;
 
   const hasCashInput = cashTendered.trim() !== "";
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
@@ -223,7 +204,6 @@ export function CheckoutDialog({
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           address: address.trim(),
-          deliveryZoneId: selectedZone?.id,
         })
       );
     } catch {
@@ -238,7 +218,6 @@ export function CheckoutDialog({
           customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
           fulfillment_type: fulfillmentType,
-          delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
           payment_method: paymentMethod,
@@ -426,35 +405,14 @@ export function CheckoutDialog({
               </div>
 
               {fulfillmentType === "delivery" ? (
-                <fieldset className="space-y-2 rounded-xl border border-navy-border bg-navy-deep/65 p-3">
-                  <legend className="px-1 text-xs font-bold text-celeste">
-                    Elegí tu zona de envío
-                  </legend>
-                  <div className="grid gap-1.5 sm:grid-cols-2">
-                    {zones.map((zone) => {
-                      const isSelected = selectedZone?.id === zone.id;
-                      return (
-                        <button
-                          key={zone.id}
-                          type="button"
-                          onClick={() => setSelectedZoneId(zone.id)}
-                          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs transition ${
-                            isSelected
-                              ? "border-celeste bg-celeste/15 text-[#F8FAFC]"
-                              : "border-navy-border bg-navy-surface/70 text-celeste-soft hover:border-celeste/45"
-                          }`}
-                        >
-                          <span className="min-w-0 font-bold leading-snug text-[#F8FAFC]">
-                            {zone.name}
-                          </span>
-                          <span className="shrink-0 font-extrabold text-gold tabular-nums">
-                            {formatARS(zone.price)}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
+                <p className="flex items-start gap-1.5 rounded-lg border border-navy-border bg-navy-deep/70 px-3 py-2 text-xs text-celeste-soft">
+                  <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+                  <span>
+                    Envío desde{" "}
+                    <strong className="text-gold tabular-nums">{formatARS(deliveryFromPrice)}</strong>.
+                    El precio final según tu zona te lo confirmamos por WhatsApp.
+                  </span>
+                </p>
               ) : (
                 <p className="flex items-center gap-1.5 rounded-lg border border-navy-border bg-navy-deep/70 px-3 py-2 text-xs text-celeste-soft">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
@@ -660,8 +618,8 @@ export function CheckoutDialog({
               </div>
               {fulfillmentType === "delivery" && (
                 <div className="flex justify-between">
-                  <span>Envío ({selectedZone?.name ?? "Zona"})</span>
-                  <span>{formatARS(deliveryFee)}</span>
+                  <span>Envío</span>
+                  <span>Desde {formatARS(deliveryFromPrice)} · a confirmar</span>
                 </div>
               )}
               <div className="flex justify-between pt-1 text-base font-extrabold text-[#F8FAFC]">

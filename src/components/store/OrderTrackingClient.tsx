@@ -481,7 +481,9 @@ export function OrderTrackingClient({
                 <span>
                   Envío{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}
                 </span>
-                <span>{formatARS(order.delivery_fee)}</span>
+                <span>
+                  {order.delivery_fee > 0 ? formatARS(order.delivery_fee) : "A confirmar por WhatsApp"}
+                </span>
               </div>
             )}
             <div className="flex items-center justify-between pt-1 text-base font-extrabold text-[#F8FAFC]">

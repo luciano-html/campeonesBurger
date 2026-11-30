@@ -430,8 +430,10 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const zones = settings.delivery_zones?.length
     ? settings.delivery_zones
     : DEFAULT_DELIVERY_ZONES;
+  // Pedidos de la web: sin zona ni costo de envío (el local lo informa por WhatsApp).
+  // Solo el mostrador (POS) puede asignar una zona.
   const selectedZone =
-    input.fulfillment_type === "delivery"
+    input.fulfillment_type === "delivery" && input.source === "pos"
       ? zones.find((z) => z.id === input.delivery_zone_id) ?? zones[0] ?? null
       : null;
 
@@ -534,7 +536,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
   const subtotal = resolvedItems.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   const deliveryFee =
-    input.fulfillment_type === "delivery"
+    input.fulfillment_type === "delivery" && input.source === "pos"
       ? selectedZone?.price ?? settings.delivery_fee
       : 0;
   const deliveryZoneId = input.fulfillment_type === "delivery" ? selectedZone?.id ?? null : null;
