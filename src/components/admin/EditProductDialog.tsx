@@ -32,7 +32,6 @@ interface EditProductDialogProps {
   product: Product | null;
   allProducts: Product[];
   categories: CategoryConfig[];
-  adminPin: string;
   onClose: () => void;
   onSaved: () => void;
   onUnauthorized?: () => void;
@@ -42,7 +41,6 @@ export function EditProductDialog({
   product,
   allProducts,
   categories,
-  adminPin,
   onClose,
   onSaved,
   onUnauthorized,
@@ -418,7 +416,6 @@ export function EditProductDialog({
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           name: name.trim(),

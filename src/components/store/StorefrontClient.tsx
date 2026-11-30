@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Clock, MapPin, PackageSearch, Plus, ShoppingBag, Sparkles } from "lucide-react";
@@ -537,6 +538,11 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
           <p className="font-bold text-[#F8FAFC]">Campeones Burger · Santo Tomé, Santa Fe</p>
           <p className="mt-1">
             {settings.schedule_label} · Envío desde {formatARS(minDeliveryFee)}
+          </p>
+          <p className="mt-2">
+            <Link href="/privacidad" className="underline hover:text-gold">
+              Política de privacidad
+            </Link>
           </p>
         </footer>
       </main>

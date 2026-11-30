@@ -17,7 +17,6 @@ import type {
 interface NewDishDialogProps {
   open: boolean;
   categories: CategoryConfig[];
-  adminPin: string;
   onClose: () => void;
   onCreated: () => void;
   onUnauthorized?: () => void;
@@ -26,7 +25,6 @@ interface NewDishDialogProps {
 export function NewDishDialog({
   open,
   categories,
-  adminPin,
   onClose,
   onCreated,
   onUnauthorized,
@@ -224,7 +222,6 @@ export function NewDishDialog({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           name: name.trim(),

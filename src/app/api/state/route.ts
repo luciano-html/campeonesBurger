@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
  * Snapshot de la app.
  * - Público (sin PIN válido): solo configuración pública y carta. NUNCA pedidos ni cierres de caja
  *   (contienen nombre, teléfono y dirección de los clientes).
- * - Con `x-admin-pin` válido: snapshot completo para la consola /admin.
+ * - Con sesión de panel válida (cookie httpOnly): snapshot completo para la consola /admin.
  */
 export async function GET(request: Request) {
   try {

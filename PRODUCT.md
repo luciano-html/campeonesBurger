@@ -28,7 +28,7 @@ Ordenamiento directo con identidad de Selección Argentina y precios transparent
 
 ## Operating Context
 
-- **Localidad y entrega:** Santo Tomé, Santa Fe. Delivery con **tarifa por zona** (5 zonas iniciales editables desde `/admin`: Centro `$ 1.500`, Después de Sarmiento `$ 2.000`, Adelina `$ 2.000`, Sauce (zona Mate) `$ 6.000`, Country `$ 7.500`) o Retiro en local.
+- **Localidad y entrega:** Santo Tomé, Santa Fe. Delivery con costo **«Desde $X»** (el menor valor de las zonas; el precio final se confirma por WhatsApp, la web no asigna zona) o Retiro en local. Las zonas siguen existiendo solo para el pedido de mostrador.
 - **Horario comercial:** Miércoles a Domingos de 20:30 a 23:30 hs. El switch manual Abierto/Cerrado de `/admin` es el que manda: si el local está cerrado, la tienda bloquea pedidos y muestra el mensaje de cierre editable.
 - **Cocina:** El planchero opera sin KDS; recibe comandas impresas en formato térmico 80mm sin precios, con conteo total de medallones y comentarios destacados.
 - **Origen de los pedidos:** `web` (tienda del cliente, entra como "Sin conciliar WSP" hasta que el gestor confirma el WhatsApp) y `pos` (carga de mostrador o WhatsApp directo, entra ya confirmado).
@@ -38,15 +38,15 @@ Ordenamiento directo con identidad de Selección Argentina y precios transparent
 
 ### Tienda del cliente (`/`) y seguimiento (`/p/[code]`)
 - **Catálogo:** 11 hamburguesas modulares con variantes **Simple / Doble / Triple / Cuádruple** y precio anterior tachado: `Leyenda`, `Julián Álvarez`, `Toro Martínez`, `Rodrigo DP`, `Leandro Paredes`, `Dibu Martínez`, `Fideo Di María`, `Diegote`, `Enzo Fernández`, `Angelito 2.0` y el Refuerzo `Nico Paz` (Simple / Doble, destacado como "Refuerzo del Mes"). Además 3 Bandejas de Papas (`Papas fritas`, `Papas con cheddar`, `Papas cheddar y bacon`).
-- **Papas incluidas:** todas las hamburguesas vienen con su porción de papas. Se puede sumar **otra bandeja** con descuento de combo (`combo_papas_discount_pct`, 10% por defecto).
-- **Personalización:** chips para **quitar ingredientes en 1 clic** (con `Deshacer quitas`; se transforma en `SIN <INGREDIENTE>` en cocina, comanda y WhatsApp) más caja de texto libre `Comentarios` por cada ítem. Sin extras pagos.
+- **Papas incluidas:** todas las hamburguesas vienen con su porción de papas. Si el cliente quiere más papas, las pide aparte (no hay upsell en la tienda).
+- **Personalización:** chips para **quitar ingredientes en 1 clic** (se transforma en `SIN <INGREDIENTE>` en cocina, comanda y WhatsApp) más caja de texto libre `Comentarios` por cada ítem. Sin extras pagos.
 - **Combos y Promos:** categoría `combos`, creados desde `/admin` con descuento porcentual o precio fijo. Aparecen primeros; si hay una sola se muestra a todo el ancho.
 - **Categorías dinámicas:** el dueño puede crear, reordenar y quitar categorías (modo `burgers` con variantes por tamaño, o `single` con precio único).
 - **Checkout en una pantalla:** nombre obligatorio, teléfono, modalidad Delivery por zona (con referencias para el cadete) o Retiro, y pago por **Transferencia** (copia rápida del alias) o **Efectivo** (monto opcional; si se completa, debe cubrir el total y se calcula el vuelto).
 - **Seguimiento público `/p/[code]?k=<token>`:** el link incluye un token aleatorio que recibe solo quien hizo el pedido; sin él no se ve nada. Estado en vivo (consulta cada `2,5 s`) en 4 pasos (Confirmar WSP → En plancha → En reparto / Listo en local → Entregado), desglose completo, alias copiable y botón para reenviar o copiar el mensaje de WhatsApp.
 
 ### Consola operativa (`/admin`)
-- **Acceso:** PIN editable (inicial de desarrollo `2022`; mínimo 6 caracteres al cambiarlo y guardado hasheado), con límite de intentos fallidos por IP. En el navegador queda en `sessionStorage`. Los pedidos y cierres solo se cargan después de validar el PIN. Cabecera con switch Abierto/Cerrado y toggle de sonido de alerta para pedidos web nuevos.
+- **Acceso:** PIN editable (inicial de desarrollo `2022`; mínimo 6 caracteres al cambiarlo y guardado hasheado), con límite de intentos fallidos por IP. La sesión es una cookie httpOnly de 6 h (el navegador no guarda el PIN), con límite de intentos por IP y global. Los pedidos y cierres solo se cargan después de validar el PIN. Cabecera con switch Abierto/Cerrado y toggle de sonido de alerta para pedidos web nuevos.
 - **Pedidos:** buscador (`#CB`, cliente, zona o calle), botón `Pedido mostrador` (POS rápido sin fotos) y tablero Kanban de **4 columnas** en tiempo real: `Pendiente WSP/MOSTRADOR` (FIFO numerado) → `En preparación` (con conteo de medallones en plancha) → `En reparto` (solo delivery) → `Entregado` (dividido en `Por entregar en local` y `Entregados`). Los retiros nunca pasan por `En reparto`. Cada comanda tiene `Atrás`, edición completa y borrado con `Deshacer`.
 - **Carta y Precios:** edición rápida de precios y stock (pausar producto), alta de platos y combos, edición completa (recetas modulares, pan, medallones, fotos, insumos extra) y gestor de categorías.
 - **Ganancias:** arqueo abierto, botón `Cerrar caja` (solo cuenta pedidos entregados), historial de cierres por fecha, reimpresión de comandas y conteo de insumos vendidos: **medallones smash, panes por tipo y fetas de cheddar**.

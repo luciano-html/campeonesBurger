@@ -638,6 +638,12 @@ export function CheckoutDialog({
                 ? "Generando pedido..."
                 : `Confirmar y enviar por WhatsApp · ${formatARS(total)}`}
             </button>
+            <p className="text-center text-[11px] text-celeste-soft">
+              Usamos tu nombre, teléfono y dirección solo para tu pedido y los borramos a los 30 días.{" "}
+              <a href="/privacidad" target="_blank" rel="noreferrer" className="underline hover:text-gold">
+                Política de privacidad
+              </a>
+            </p>
           </div>
         </form>
       </div>

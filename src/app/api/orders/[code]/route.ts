@@ -28,9 +28,7 @@ export async function GET(
   try {
     const { code } = await params;
     const token = (new URL(request.url).searchParams.get("k") ?? "").slice(0, 80);
-    const isAdmin = request.headers.get("x-admin-pin")
-      ? (await checkAdminPin(request)) === "ok"
-      : false;
+    const isAdmin = (await checkAdminPin(request)) === "ok";
 
     const [order, state] = await Promise.all([
       getOrderByCode(code),

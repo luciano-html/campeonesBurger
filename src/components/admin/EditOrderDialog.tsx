@@ -26,7 +26,6 @@ interface EditOrderDialogProps {
   products: Product[];
   categories: CategoryConfig[];
   settings: StoreSettings;
-  adminPin: string;
   onClose: () => void;
   onSaved: () => void;
   onUnauthorized?: () => void;
@@ -46,7 +45,6 @@ export function EditOrderDialog({
   products,
   categories,
   settings,
-  adminPin,
   onClose,
   onSaved,
   onUnauthorized,
@@ -273,7 +271,6 @@ export function EditOrderDialog({
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           customer_name: customerName.trim(),

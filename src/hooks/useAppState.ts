@@ -16,18 +16,15 @@ function getSnapshotFingerprint(data: AppStateSnapshot): string {
 
 /**
  * Sincronización viva por polling cada 2,5 s contra `/api/state`.
- * El navegador no se conecta directo a Supabase: con `adminPin` válido el servidor devuelve el
- * snapshot completo (pedidos y cierres); sin PIN solo devuelve configuración y carta.
+ * El navegador no se conecta directo a Supabase: con la cookie de sesión válida el servidor devuelve el
+ * snapshot completo (pedidos y cierres); sin sesión solo devuelve configuración y carta.
  */
-export function useAppState(initialState: AppStateSnapshot, adminPin?: string) {
+export function useAppState(initialState: AppStateSnapshot, authed?: boolean) {
   const [state, setState] = useState<AppStateSnapshot>(initialState);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch("/api/state", {
-        cache: "no-store",
-        headers: adminPin ? { "x-admin-pin": adminPin } : undefined,
-      });
+      const res = await fetch("/api/state", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as AppStateSnapshot;
       setState((prev) =>
@@ -36,7 +33,7 @@ export function useAppState(initialState: AppStateSnapshot, adminPin?: string) {
     } catch {
       // Mantiene el último estado válido si hay microcorte de red
     }
-  }, [adminPin]);
+  }, [authed]);
 
   useEffect(() => {
     void refresh();

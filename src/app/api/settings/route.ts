@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
-import { invalidateAdminPinCache, requireAdminPin } from "@/lib/admin-auth";
+import {
+  applySessionCookie,
+  invalidateAdminPinCache,
+  pinVersionOf,
+  requireAdminPin,
+} from "@/lib/admin-auth";
 import { updateStoreSettings } from "@/lib/repository";
 import { hashPin, MIN_PIN_LENGTH, sanitizeText, publicErrorMessage } from "@/lib/security";
 import type { DeliveryZone, StoreSettings } from "@/types/domain";
@@ -100,7 +105,11 @@ export async function PATCH(request: Request) {
     }
 
     const settings = await updateStoreSettings(patch);
-    if (patch.admin_pin) invalidateAdminPinCache();
+    if (patch.admin_pin) {
+      invalidateAdminPinCache();
+      // Al cambiar el PIN se cierran las demás sesiones; esta se renueva con la nueva huella.
+      return applySessionCookie(NextResponse.json({ settings }), pinVersionOf(patch.admin_pin));
+    }
     return NextResponse.json({ settings });
   } catch (error) {
     return NextResponse.json(

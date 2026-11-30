@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+import { getDeliveryFromPrice } from "@/lib/delivery";
+import { createSessionToken, pinVersionOf, verifySessionToken } from "@/lib/admin-auth";
+import { hashPin, matchesTrackingToken, sanitizeText, verifyPin } from "@/lib/security";
+import { buildTrackingUrl, isTrackingExpired, TRACKING_LINK_TTL_MS } from "@/lib/site";
+import { buildCustomerWhatsappUrl, normalizeArgentinePhone } from "@/lib/whatsapp";
+
+describe("envío 'desde'", () => {
+  it("usa el precio mínimo de las zonas", () => {
+    expect(
+      getDeliveryFromPrice({
+        delivery_fee: 9999,
+        delivery_zones: [
+          { id: "a", name: "A", price: 2500 },
+          { id: "b", name: "B", price: 1500 },
+        ],
+      })
+    ).toBe(1500);
+  });
+  it("sin zonas usa el costo base", () => {
+    expect(getDeliveryFromPrice({ delivery_fee: 1500, delivery_zones: [] })).toBe(1500);
+  });
+});
+
+describe("PIN", () => {
+  it("guarda hasheado y verifica", async () => {
+    const hash = await hashPin("secreto-123");
+    expect(hash.startsWith("scrypt$")).toBe(true);
+    expect(hash).not.toContain("secreto-123");
+    expect((await verifyPin("secreto-123", hash)).ok).toBe(true);
+    expect((await verifyPin("otro-pin", hash)).ok).toBe(false);
+  });
+  it("detecta PIN viejo en texto plano para migrarlo", async () => {
+    expect(await verifyPin("2022", "2022")).toEqual({ ok: true, legacy: true });
+  });
+});
+
+describe("token de sesión", () => {
+  const version = pinVersionOf("hash-guardado");
+  it("es válido hasta que vence", () => {
+    const now = 1_000_000;
+    const token = createSessionToken(version, now);
+    expect(verifySessionToken(token, version, now + 1000)).toBe(true);
+    expect(verifySessionToken(token, version, now + 6 * 3600 * 1000 + 1)).toBe(false);
+  });
+  it("deja de valer si cambia el PIN o se altera el token", () => {
+    const token = createSessionToken(version);
+    expect(verifySessionToken(token, pinVersionOf("otro-hash"))).toBe(false);
+    const [exp, mac] = token.split(".");
+    expect(verifySessionToken(`${Number(exp) + 99999999}.${mac}`, version)).toBe(false);
+    expect(verifySessionToken("basura", version)).toBe(false);
+    expect(verifySessionToken("", version)).toBe(false);
+  });
+  it("no contiene el PIN", () => {
+    expect(createSessionToken(pinVersionOf("2022"))).not.toContain("2022");
+  });
+});
+
+describe("seguimiento", () => {
+  const order = { id: "c59beae9-f845-4a11-8b3e-0a1b2c3d4e5f", code: "CB-132" };
+  it("arma el link con la llave corta y valida el token", () => {
+    expect(buildTrackingUrl(order)).toBe("https://campeonesbrg.vercel.app/p/CB-132/c59beae9f845");
+    expect(matchesTrackingToken("c59beae9f845", order.id)).toBe(true);
+    expect(matchesTrackingToken(order.id, order.id)).toBe(true);
+    expect(matchesTrackingToken("000000000000", order.id)).toBe(false);
+    expect(matchesTrackingToken("", order.id)).toBe(false);
+  });
+  it("vence 4 horas después de entregado", () => {
+    const finished = new Date("2026-01-01T12:00:00Z").getTime();
+    const o = { status: "completed", updated_at: new Date(finished).toISOString() };
+    expect(isTrackingExpired(o, finished + TRACKING_LINK_TTL_MS - 1)).toBe(false);
+    expect(isTrackingExpired(o, finished + TRACKING_LINK_TTL_MS + 1)).toBe(true);
+    expect(isTrackingExpired({ ...o, status: "preparing" }, finished + 99 * TRACKING_LINK_TTL_MS)).toBe(
+      false
+    );
+  });
+});
+
+describe("WhatsApp", () => {
+  it("normaliza teléfonos argentinos", () => {
+    expect(normalizeArgentinePhone("3425661254")).toBe("5493425661254");
+    expect(normalizeArgentinePhone("0342 15 566-1254")).toBe("5493425661254");
+    expect(normalizeArgentinePhone("+54 9 342 566 1254")).toBe("5493425661254");
+  });
+  const base = {
+    id: "c59beae9-f845-4a11-8b3e-0a1b2c3d4e5f",
+    code: "CB-132",
+    customer_name: "Lucho",
+    customer_phone: "3425661254",
+    total: 10000,
+    status: "pending_wsp" as const,
+  };
+  const text = (url: string) => decodeURIComponent(url.split("?text=")[1]);
+  it("mensaje 1 pide confirmación y no trae el link", () => {
+    const msg = text(buildCustomerWhatsappUrl({ ...base, fulfillment_type: "delivery" }));
+    expect(msg).toContain("CB-132");
+    expect(msg).toContain("costo del envío");
+    expect(msg).not.toContain("/p/");
+  });
+  it("mensaje 2 trae el link de seguimiento", () => {
+    const msg = text(buildCustomerWhatsappUrl(base, { confirmed: true }));
+    expect(msg).toContain("https://campeonesbrg.vercel.app/p/CB-132/c59beae9f845");
+  });
+});
+
+describe("sanitizeText", () => {
+  it("recorta y limpia", () => {
+    expect(sanitizeText("  hola  ", 10)).toBe("hola");
+    expect(sanitizeText("x".repeat(50), 10).length).toBeLessThanOrEqual(10);
+    expect(sanitizeText(undefined, 10)).toBe("");
+  });
+});

@@ -30,7 +30,6 @@ interface PosOrderDialogProps {
   products: Product[];
   categories: CategoryConfig[];
   settings: StoreSettings;
-  adminPin: string;
   onOrderCreated: () => void;
   onUnauthorized?: () => void;
 }
@@ -50,7 +49,6 @@ export function PosOrderDialog({
   products,
   categories,
   settings,
-  adminPin,
   onOrderCreated,
   onUnauthorized,
 }: PosOrderDialogProps) {
@@ -305,7 +303,6 @@ export function PosOrderDialog({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           source: "pos",

@@ -9,10 +9,20 @@ import {
 import { hasValidImageSignature, sanitizeText, validateSafeImageInput } from "@/lib/security";
 import { buildItemsSummaryFromOrders, calculateSuppliesSummary } from "@/lib/supplies";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
+import {
+  ANONYMIZED_MESSAGE,
+  ANONYMOUS_CUSTOMER_NAME,
+  anonymizeClosureDetail,
+  anonymizeOrder,
+  CUSTOMER_DATA_RETENTION_DAYS,
+  hasPersonalData,
+  retentionCutoff,
+} from "@/lib/retention";
 import { buildWhatsappMessage } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
   CashClosure,
+  CashClosureOrderDetail,
   CategoryConfig,
   CategoryPricingMode,
   ComboComponentItem,
@@ -39,7 +49,8 @@ interface LocalDbSchema {
   updatedAt: string;
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
+/** `CB_DATA_DIR` permite usar otra carpeta para la base local (los tests usan una temporal). */
+const DATA_DIR = process.env.CB_DATA_DIR?.trim() || path.join(process.cwd(), "data");
 const LOCAL_DB_PATH = path.join(DATA_DIR, "data-demo-unused");
 const ACTUAL_LOCAL_DB_PATH = path.join(DATA_DIR, "demo-db.json");
 void LOCAL_DB_PATH;
@@ -2052,5 +2063,79 @@ export async function createCashClosure(): Promise<CashClosure> {
     db.cash_closures.unshift(closure);
     await writeLocalDb(db);
     return closure;
+  });
+}
+
+/**
+ * Política de privacidad: a los `days` días se borran nombre, teléfono y dirección de los pedidos
+ * y del detalle de los cierres de caja. Productos e importes se conservan (contabilidad).
+ * Pensada para correr una vez por día (Vercel Cron).
+ */
+export async function anonymizeOldCustomerData(
+  days: number = CUSTOMER_DATA_RETENTION_DAYS
+): Promise<{ orders: number; closures: number }> {
+  const cutoff = retentionCutoff(Date.now(), days);
+  let orders = 0;
+  let closures = 0;
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data: oldOrders, error } = await supabase
+        .from("orders")
+        .select("id, customer_name, customer_phone, address")
+        .lt("updated_at", cutoff)
+        .limit(1000);
+      if (error) throw new Error("No se pudo leer los pedidos para la limpieza.");
+      const ids = (oldOrders ?? []).filter((o) => hasPersonalData(o)).map((o) => o.id as string);
+      if (ids.length > 0) {
+        const { error: upErr } = await supabase
+          .from("orders")
+          .update({
+            customer_name: ANONYMOUS_CUSTOMER_NAME,
+            customer_phone: "",
+            address: null,
+            address_notes: null,
+            whatsapp_message: ANONYMIZED_MESSAGE,
+          })
+          .in("id", ids);
+        if (upErr) throw new Error("No se pudo anonimizar los pedidos.");
+        orders = ids.length;
+      }
+
+      const { data: oldClosures, error: clErr } = await supabase
+        .from("cash_closures")
+        .select("id, orders_detail")
+        .lt("closed_at", cutoff)
+        .limit(500);
+      if (clErr) throw new Error("No se pudo leer los cierres para la limpieza.");
+      for (const closure of oldClosures ?? []) {
+        const detail = (closure.orders_detail ?? []) as CashClosureOrderDetail[];
+        if (!detail.some((d) => hasPersonalData(d))) continue;
+        const { error: upErr } = await supabase
+          .from("cash_closures")
+          .update({ orders_detail: detail.map(anonymizeClosureDetail) })
+          .eq("id", closure.id);
+        if (upErr) throw new Error("No se pudo anonimizar un cierre de caja.");
+        closures += 1;
+      }
+      return { orders, closures };
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    db.orders = db.orders.map((o) => {
+      if (o.updated_at >= cutoff || !hasPersonalData(o)) return o;
+      orders += 1;
+      return anonymizeOrder(o);
+    });
+    db.cash_closures = db.cash_closures.map((c) => {
+      if (c.closed_at >= cutoff || !c.orders_detail.some((d) => hasPersonalData(d))) return c;
+      closures += 1;
+      return { ...c, orders_detail: c.orders_detail.map(anonymizeClosureDetail) };
+    });
+    if (orders > 0 || closures > 0) await writeLocalDb(db);
+    return { orders, closures };
   });
 }

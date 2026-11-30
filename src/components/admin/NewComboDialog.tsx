@@ -19,7 +19,6 @@ interface DraftComboRow {
 interface NewComboDialogProps {
   open: boolean;
   products: Product[];
-  adminPin: string;
   onClose: () => void;
   onCreated: () => void;
   onUnauthorized?: () => void;
@@ -28,7 +27,6 @@ interface NewComboDialogProps {
 export function NewComboDialog({
   open,
   products,
-  adminPin,
   onClose,
   onCreated,
   onUnauthorized,
@@ -256,7 +254,6 @@ export function NewComboDialog({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           name: comboName,

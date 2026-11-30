@@ -13,6 +13,7 @@ import {
   ExternalLink,
   FolderPlus,
   Lock,
+  LogOut,
   MapPin,
   MessageCircle,
   Pencil,
@@ -76,8 +77,6 @@ interface DraftDeliveryZone {
   priceInput: string;
 }
 
-const PIN_SESSION_KEY = "cb_admin_pin_v1";
-
 function playNewOrderChime() {
   try {
     const AudioCtx =
@@ -122,13 +121,12 @@ function toDraftZones(zones?: DeliveryZone[] | null): DraftDeliveryZone[] {
 }
 
 export function AdminClient({ initialState }: AdminClientProps) {
-  const [adminPin, setAdminPin] = useState("");
-  const { state, setState, refresh } = useAppState(initialState, adminPin || undefined);
+  const [unlocked, setUnlocked] = useState(false);
+  const { state, setState, refresh } = useAppState(initialState, unlocked);
   const { settings, products, orders, cash_closures, mode } = state;
   const categories = settings.categories ?? [];
 
   const [checkingSession, setCheckingSession] = useState(false);
-  const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState(false);
   const [pinLocked, setPinLocked] = useState(false);
@@ -194,43 +192,29 @@ export function AdminClient({ initialState }: AdminClientProps) {
   } | null>(null);
 
   const handleUnauthorized = () => {
-    try {
-      window.sessionStorage.removeItem(PIN_SESSION_KEY);
-    } catch {
-      // Ignora
-    }
-    setAdminPin("");
     setUnlocked(false);
   };
 
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/admin/auth", { method: "DELETE" });
+    } catch {
+      // Igual cierra el panel en pantalla
+    }
+    setUnlocked(false);
+  };
+
+  // Restaura la sesión al recargar: la cookie httpOnly viaja sola, el navegador no guarda el PIN.
   useEffect(() => {
     let active = true;
-    let storedPin: string | null = null;
-    try {
-      storedPin = window.sessionStorage.getItem(PIN_SESSION_KEY);
-    } catch {
-      return;
-    }
-    if (!storedPin) return;
-
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 4000);
     setCheckingSession(true);
 
-    const checkStoredSession = async () => {
+    const checkSession = async () => {
       try {
-        const res = await fetch("/api/admin/auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pin: storedPin }),
-          signal: controller.signal,
-        });
-        if (res.ok && active && storedPin) {
-          setAdminPin(storedPin);
-          setUnlocked(true);
-        } else {
-          window.sessionStorage.removeItem(PIN_SESSION_KEY);
-        }
+        const res = await fetch("/api/admin/auth", { signal: controller.signal });
+        if (res.ok && active) setUnlocked(true);
       } catch {
         // Ignora timeout o error de red al restaurar sesión
       } finally {
@@ -238,7 +222,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         if (active) setCheckingSession(false);
       }
     };
-    void checkStoredSession();
+    void checkSession();
     return () => {
       active = false;
       window.clearTimeout(timeoutId);
@@ -314,15 +298,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
         body: JSON.stringify({ pin: candidate }),
       });
       if (res.ok) {
-        setAdminPin(candidate);
         setUnlocked(true);
         setPinError(false);
         setPinInput("");
-        try {
-          window.sessionStorage.setItem(PIN_SESSION_KEY, candidate);
-        } catch {
-          // Ignora
-        }
       } else if (res.status === 429) {
         setPinLocked(true);
         setPinError(false);
@@ -345,7 +323,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ is_open: nextOpen }),
     });
@@ -363,7 +340,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({ status }),
       });
@@ -395,7 +371,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
     try {
       const res = await fetch(`/api/orders/${code}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-admin-pin": adminPin },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ wsp_requested: true }),
       });
       if (res.status === 401) {
@@ -415,7 +391,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({ wsp_confirmed: nextConfirmed }),
       });
@@ -439,7 +414,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ order: toRestore }),
     });
@@ -474,7 +448,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           delivery_zones: cleanZones,
@@ -583,7 +556,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({
         ...(cleanZones.length > 0
@@ -609,13 +581,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
       return;
     }
     if (trimmedNewPin.length >= 6) {
-      setAdminPin(trimmedNewPin);
+      // El servidor renueva la cookie de esta sesión; las otras sesiones quedan cerradas.
       setPinConfigInput("");
-      try {
-        window.sessionStorage.setItem(PIN_SESSION_KEY, trimmedNewPin);
-      } catch {
-        // Ignora
-      }
     }
     settingsDirtyRef.current = false;
     zonesDirtyRef.current = false;
@@ -634,7 +601,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({
           name: newCatName.trim(),
@@ -674,7 +640,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({ orderedIds: reordered.map((c) => c.id) }),
       });
@@ -703,7 +668,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
       const res = await fetch(`/api/categories/${catId}`, {
         method: "DELETE",
         headers: {
-          "x-admin-pin": adminPin,
         },
       });
       if (res.status === 401) {
@@ -736,7 +700,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          "x-admin-pin": adminPin,
         },
         body: JSON.stringify({ categories: snapshot }),
       });
@@ -973,6 +936,16 @@ export function AdminClient({ initialState }: AdminClientProps) {
               className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#0E213B] p-2 text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
             >
               <RefreshCw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label="Cerrar sesión"
+              title="Cerrar sesión"
+              className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#0E213B] p-2 text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
+            >
+              <LogOut className="h-4 w-4" />
             </button>
 
             <Link
@@ -1400,7 +1373,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
           <MenuEditor
             products={products}
             categories={categories}
-            adminPin={adminPin}
             onSaved={() => void refresh()}
             onUnauthorized={handleUnauthorized}
           />
@@ -1944,7 +1916,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         products={products}
         categories={categories}
         settings={settings}
-        adminPin={adminPin}
         onOrderCreated={() => void refresh()}
         onUnauthorized={handleUnauthorized}
       />
@@ -1954,7 +1925,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         products={products}
         categories={categories}
         settings={settings}
-        adminPin={adminPin}
         onClose={() => setEditingOrder(null)}
         onSaved={() => void refresh()}
         onUnauthorized={handleUnauthorized}
@@ -1962,7 +1932,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
       <ConfirmDeleteOrderDialog
         order={deletingOrder}
-        adminPin={adminPin}
         onClose={() => setDeletingOrder(null)}
         onDeleted={(deletedSnapshot) => {
           setDeletingOrder(null);
@@ -1977,7 +1946,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         orders={unclosedDeliveredOrders}
         inFlight={inFlightForClosure}
         products={products}
-        adminPin={adminPin}
         onClose={() => setCloseCashOpen(false)}
         onClosed={() => {
           setCloseCashOpen(false);
@@ -2369,13 +2337,11 @@ function OrderCard({
 
 function ConfirmDeleteOrderDialog({
   order,
-  adminPin,
   onClose,
   onDeleted,
   onUnauthorized,
 }: {
   order: Order | null;
-  adminPin: string;
   onClose: () => void;
   onDeleted: (deletedSnapshot: Order) => void;
   onUnauthorized: () => void;
@@ -2427,7 +2393,6 @@ function ConfirmDeleteOrderDialog({
       const res = await fetch(`/api/orders/${order.code}`, {
         method: "DELETE",
         headers: {
-          "x-admin-pin": adminPin,
         },
       });
       if (res.status === 401) {
@@ -2514,13 +2479,11 @@ function ConfirmDeleteOrderDialog({
 function MenuEditor({
   products,
   categories,
-  adminPin,
   onSaved,
   onUnauthorized,
 }: {
   products: Product[];
   categories: CategoryConfig[];
-  adminPin: string;
   onSaved: () => void;
   onUnauthorized: () => void;
 }) {
@@ -2570,7 +2533,6 @@ function MenuEditor({
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ is_available: !product.is_available }),
     });
@@ -2587,7 +2549,6 @@ function MenuEditor({
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ category: nextCatId }),
     });
@@ -2606,7 +2567,6 @@ function MenuEditor({
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ variants }),
     });
@@ -2633,7 +2593,6 @@ function MenuEditor({
       const res = await fetch(`/api/products/${product.id}`, {
         method: "DELETE",
         headers: {
-          "x-admin-pin": adminPin,
         },
       });
       if (res.status === 401) {
@@ -2658,7 +2617,6 @@ function MenuEditor({
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-admin-pin": adminPin,
       },
       body: JSON.stringify({ product: toRestore }),
     });
@@ -2965,7 +2923,6 @@ function MenuEditor({
       <NewDishDialog
         open={newDishOpen}
         categories={categories}
-        adminPin={adminPin}
         onClose={() => setNewDishOpen(false)}
         onCreated={onSaved}
         onUnauthorized={onUnauthorized}
@@ -2974,7 +2931,6 @@ function MenuEditor({
       <NewComboDialog
         open={newComboOpen}
         products={products}
-        adminPin={adminPin}
         onClose={() => setNewComboOpen(false)}
         onCreated={onSaved}
         onUnauthorized={onUnauthorized}
@@ -2984,7 +2940,6 @@ function MenuEditor({
         product={editingProduct}
         allProducts={products}
         categories={categories}
-        adminPin={adminPin}
         onClose={() => setEditingProduct(null)}
         onSaved={() => {
           if (editingProduct) {
@@ -3007,7 +2962,6 @@ function CloseCashDialog({
   orders,
   inFlight,
   products,
-  adminPin,
   onClose,
   onClosed,
   onUnauthorized,
@@ -3016,7 +2970,6 @@ function CloseCashDialog({
   orders: Order[];
   inFlight: { preparing: number; delivering: number; readyPickup: number };
   products: Product[];
-  adminPin: string;
   onClose: () => void;
   onClosed: () => void;
   onUnauthorized: () => void;
@@ -3080,7 +3033,6 @@ function CloseCashDialog({
       const res = await fetch("/api/cash-closures", {
         method: "POST",
         headers: {
-          "x-admin-pin": adminPin,
         },
       });
       if (res.status === 401) {
