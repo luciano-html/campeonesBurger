@@ -128,10 +128,20 @@ describe("WhatsApp", () => {
     expect(msg).toContain("campeones.burger");
     expect(msg).toContain("/p/CB-132/");
   });
-  it("pedido web ya confirmado con transferencia: no repite el alias", () => {
+  it("pedido web confirmado con transferencia: también lleva el alias", () => {
     const msg = text(
       buildCustomerWhatsappUrl(
         { ...base, payment_method: "transfer", source: "web" },
+        { confirmed: true, transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).toContain("campeones.burger");
+    expect(msg).toContain("/p/CB-132/");
+  });
+  it("confirmado con efectivo: sin alias", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...base, payment_method: "cash", source: "pos" },
         { confirmed: true, transferAlias: "campeones.burger" }
       )
     );

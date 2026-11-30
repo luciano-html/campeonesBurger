@@ -170,9 +170,9 @@ export function buildCustomerWhatsappUrl(order: {
     ? ` Pagás por transferencia al alias *${alias}* por ${formatARS(order.total)} (el costo del envío, si corresponde, te lo confirmamos aparte). Mandanos el comprobante por acá.`
     : "";
 
-  // Pedido cargado a mano en el mostrador: no pasa por el pedido de confirmación, así que el alias
-  // viaja junto con el mensaje de confirmado.
-  const confirmedMessage = `¡Tu pedido está confirmado!${order.source === "pos" ? transferNote : ""} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
+  // El alias viaja SIEMPRE que se paga por transferencia, también en el mensaje de confirmado:
+  // así sirve para pedidos cargados a mano (cliente que escribió solo por WhatsApp, sin usar la app).
+  const confirmedMessage = `¡Tu pedido está confirmado!${transferNote} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
 
   const message = isConfirmed
     ? confirmedMessage
