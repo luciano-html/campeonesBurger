@@ -359,7 +359,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
     // Se abre WhatsApp primero (dentro del toque del usuario) para que el navegador no bloquee la ventana.
     if (order.customer_phone.trim()) {
       window.open(
-        buildCustomerWhatsappUrl(order, { confirmed: true }),
+        buildCustomerWhatsappUrl(order, {
+          confirmed: true,
+          transferAlias: settings.transfer_alias,
+        }),
         "_blank",
         "noopener,noreferrer"
       );
@@ -1132,6 +1135,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       <OrderCard
                         key={order.id}
                         order={order}
+                        transferAlias={settings.transfer_alias}
                         queuePosition={pendingQueueMap.get(order.id)}
                         busy={busyOrderCode === order.code}
                         onToggleWsp={() =>
@@ -1184,6 +1188,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       <OrderCard
                         key={order.id}
                         order={order}
+                        transferAlias={settings.transfer_alias}
                         busy={busyOrderCode === order.code}
                         onRevert={() => handleOrderStatus(order.code, "pending_wsp")}
                         revertLabel="Volver a Pendiente WSP/MOSTRADOR"
@@ -1239,6 +1244,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                       <OrderCard
                         key={order.id}
                         order={order}
+                        transferAlias={settings.transfer_alias}
                         busy={busyOrderCode === order.code}
                         onRevert={() => handleOrderStatus(order.code, "preparing")}
                         revertLabel="Volver a En preparación"
@@ -1305,6 +1311,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                           <OrderCard
                             key={order.id}
                             order={order}
+                            transferAlias={settings.transfer_alias}
                             busy={busyOrderCode === order.code}
                             onRevert={() => handleOrderStatus(order.code, "preparing")}
                             revertLabel="Volver a En preparación"
@@ -1344,6 +1351,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         <OrderCard
                           key={order.id}
                           order={order}
+                          transferAlias={settings.transfer_alias}
                           busy={busyOrderCode === order.code}
                           onRevert={() =>
                             handleOrderStatus(
@@ -1968,6 +1976,7 @@ function EmptyColumn({ text }: { text: string }) {
 
 function OrderCard({
   order,
+  transferAlias,
   queuePosition,
   busy,
   onToggleWsp,
@@ -1985,6 +1994,8 @@ function OrderCard({
   onPrint,
 }: {
   order: Order;
+  /** Alias de transferencia: se agrega a los mensajes de WhatsApp si el cliente paga por transferencia. */
+  transferAlias?: string;
   queuePosition?: number;
   busy: boolean;
   onToggleWsp?: () => void;
@@ -2072,7 +2083,7 @@ function OrderCard({
               <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
               {!isWspFlow && (
                 <a
-                  href={buildCustomerWhatsappUrl(order)}
+                  href={buildCustomerWhatsappUrl(order, { transferAlias })}
                   target="_blank"
                   rel="noopener noreferrer"
                   title={`Abrir WhatsApp con ${order.customer_name}`}
@@ -2225,7 +2236,7 @@ function OrderCard({
           <div className="space-y-2">
             {hasPhone && (
               <a
-                href={buildCustomerWhatsappUrl(order, { confirmed: false })}
+                href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
@@ -2247,7 +2258,7 @@ function OrderCard({
             )}
             {hasPhone && order.wsp_confirmed ? (
               <a
-                href={buildCustomerWhatsappUrl(order, { confirmed: true })}
+                href={buildCustomerWhatsappUrl(order, { confirmed: true, transferAlias })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"

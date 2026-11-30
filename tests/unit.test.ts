@@ -97,6 +97,46 @@ describe("WhatsApp", () => {
     expect(msg).toContain("costo del envío");
     expect(msg).not.toContain("/p/");
   });
+  it("transferencia: el pedido de confirmación incluye el alias y el total", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...base, payment_method: "transfer", fulfillment_type: "pickup" },
+        { transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).toContain("campeones.burger");
+    expect(msg).toContain("transferencia");
+    expect(msg).toContain("comprobante");
+    expect(msg).not.toContain("/p/");
+  });
+  it("efectivo: no menciona alias", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...base, payment_method: "cash" },
+        { transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).not.toContain("campeones.burger");
+  });
+  it("pedido cargado a mano (mostrador) con transferencia: el alias viaja con la confirmación", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...base, payment_method: "transfer", source: "pos" },
+        { confirmed: true, transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).toContain("campeones.burger");
+    expect(msg).toContain("/p/CB-132/");
+  });
+  it("pedido web ya confirmado con transferencia: no repite el alias", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...base, payment_method: "transfer", source: "web" },
+        { confirmed: true, transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).not.toContain("campeones.burger");
+  });
   it("mensaje 2 trae el link de seguimiento", () => {
     const msg = text(buildCustomerWhatsappUrl(base, { confirmed: true }));
     expect(msg).toContain("https://campeonesbrg.vercel.app/p/CB-132/c59beae9f845");

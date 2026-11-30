@@ -157,15 +157,26 @@ export function buildCustomerWhatsappUrl(order: {
   total: number;
   status: OrderStatus;
   fulfillment_type?: FulfillmentType;
+  payment_method?: PaymentMethod;
+  source?: "web" | "pos";
   wsp_confirmed?: boolean;
-}, options?: { confirmed?: boolean }): string {
+}, options?: { confirmed?: boolean; transferAlias?: string }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
   const isConfirmed =
     Boolean(options?.confirmed) || Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
+  const alias = options?.transferAlias?.trim();
+  const isTransfer = order.payment_method === "transfer" && Boolean(alias);
+  const transferNote = isTransfer
+    ? ` Pagás por transferencia al alias *${alias}* por ${formatARS(order.total)} (el costo del envío, si corresponde, te lo confirmamos aparte). Mandanos el comprobante por acá.`
+    : "";
+
+  // Pedido cargado a mano en el mostrador: no pasa por el pedido de confirmación, así que el alias
+  // viaja junto con el mensaje de confirmado.
+  const confirmedMessage = `¡Tu pedido está confirmado!${order.source === "pos" ? transferNote : ""} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
 
   const message = isConfirmed
-    ? `¡Tu pedido está confirmado! Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`
-    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web${order.fulfillment_type === "delivery" ? " (el costo del envío te lo pasamos por acá)" : ""}, ¿lo confirmamos?`;
+    ? confirmedMessage
+    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web${order.fulfillment_type === "delivery" ? " (el costo del envío te lo pasamos por acá)" : ""}, ¿lo confirmamos?${transferNote}`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }

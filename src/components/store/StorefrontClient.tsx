@@ -3,7 +3,7 @@
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, MapPin, PackageSearch, Plus, ShoppingBag, Sparkles } from "lucide-react";
+import { Clock, PackageSearch, Plus, ShoppingBag, Sparkles } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { CheckoutDialog, type CartItem } from "@/components/store/CheckoutDialog";
 import { ComboCarousel } from "@/components/store/ComboCarousel";
@@ -69,6 +69,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const combos = useMemo(() => productsByCategory.get("combos") ?? [], [productsByCategory]);
   const refuerzos = useMemo(() => productsByCategory.get("refuerzos") ?? [], [productsByCategory]);
 
+  // WhatsApp del local sin el prefijo de país (549 / 54) para mostrarlo en el encabezado
+  const displayPhone = settings.whatsapp_number.replace(/\D/g, "").replace(/^549?/, "");
   const minDeliveryFee = useMemo(() => getDeliveryFromPrice(settings), [settings]);
 
   const filterCategories = useMemo(
@@ -153,11 +155,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                 <p className="font-display text-2xl font-extrabold uppercase leading-none tracking-tight text-[#F8FAFC]">
                   Campeones Burger
                 </p>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-celeste-soft">
-                  <span className="inline-flex min-w-0 items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-celeste" />
-                    <span className="truncate">{settings.pickup_address}</span>
-                  </span>
+                <div className="mt-1 flex items-center text-xs text-celeste-soft">
                   <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold">
                     <span
                       className={`h-2 w-2 rounded-full ${
@@ -165,6 +163,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
                       }`}
                     />
                     {settings.is_open ? "Abierto" : "Cerrado ahora"}
+                    {displayPhone ? `: ${displayPhone}` : ""}
                   </span>
                 </div>
               </div>
