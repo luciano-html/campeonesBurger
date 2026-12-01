@@ -39,19 +39,29 @@ export function useStatusChime() {
     if (!Ctor) return null;
     if (!contextRef.current) contextRef.current = new Ctor();
     const ctx = contextRef.current;
-    if (ctx.state === "suspended") void ctx.resume();
+    // "interrupted" (Safari/iOS al volver de otra app) también hay que reanudarlo
+    if (ctx.state !== "running") void ctx.resume().catch(() => undefined);
     return ctx;
   }, []);
 
   useEffect(() => {
+    // Los listeners quedan activos: cada toque vuelve a reanudar el audio si el navegador lo suspendió
+    // (pasar a WhatsApp y volver lo deja en "suspended"/"interrupted").
     const unlock = () => {
       const ctx = ensureContext();
       if (ctx) setUnlocked(true);
     };
-    const events = ["pointerdown", "keydown", "touchstart"] as const;
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && contextRef.current) ensureContext();
+    };
+    const events = ["pointerdown", "click", "keydown", "touchstart", "touchend"] as const;
     events.forEach((name) => window.addEventListener(name, unlock, { passive: true }));
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     return () => {
       events.forEach((name) => window.removeEventListener(name, unlock));
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
     };
   }, [ensureContext]);
 
@@ -65,7 +75,21 @@ export function useStatusChime() {
   /** Dos notas ascendentes, suaves, de ~0.6 s en total. */
   const playChime = useCallback(() => {
     const ctx = contextRef.current;
-    if (!ctx || ctx.state !== "running") return;
+    if (!ctx) return;
+    if (ctx.state !== "running") {
+      // Intenta reanudar y suena apenas el navegador lo permite
+      void ctx
+        .resume()
+        .then(() => {
+          if (ctx.state === "running") playNotes(ctx);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    playNotes(ctx);
+  }, []);
+
+  function playNotes(ctx: AudioContext) {
     const start = ctx.currentTime + 0.02;
     const notes = [
       { freq: 784, at: 0 }, // Sol
@@ -84,7 +108,7 @@ export function useStatusChime() {
       osc.start(t);
       osc.stop(t + 0.5);
     }
-  }, []);
+  }
 
   const notify = useCallback(() => {
     if (!enabled) return;
