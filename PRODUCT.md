@@ -31,7 +31,7 @@ Ordenamiento directo con identidad de Selección Argentina y precios transparent
 - **Localidad y entrega:** Santo Tomé, Santa Fe. Delivery con costo **«Desde $X»** (el menor valor de las zonas; el precio final se confirma por WhatsApp, la web no asigna zona) o Retiro en local. Las zonas siguen existiendo solo para el pedido de mostrador.
 - **Horario comercial:** Miércoles a Domingos de 20:30 a 23:30 hs. El switch manual Abierto/Cerrado de `/admin` es el que manda: si el local está cerrado, la tienda bloquea pedidos y muestra el mensaje de cierre editable.
 - **Cocina:** El planchero opera sin KDS; recibe comandas impresas en formato térmico 80mm sin precios, con conteo total de medallones y comentarios destacados.
-- **Origen de los pedidos:** `web` (tienda del cliente, entra como "Sin conciliar WSP" hasta que el gestor confirma el WhatsApp) y `pos` (carga de mostrador o WhatsApp directo, entra ya confirmado).
+- **Origen de los pedidos:** `web` (tienda del cliente, entra en «Pendiente» y el empleado confirma y cobra a mano por WhatsApp; al confirmar toca «enviar seguimiento») y `pos` (carga de mostrador o WhatsApp directo, entra ya confirmado).
 - **Demo portátil:** Debe funcionar conectado a Supabase (celular 4G del dueño) y también con respaldo local en una notebook sin credenciales cloud.
 
 ## Capabilities and Constraints

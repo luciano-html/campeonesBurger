@@ -44,8 +44,8 @@
 1. El cliente arma el carrito en la tienda web y completa nombre, teléfono, entrega y forma de pago.
 2. El servidor **recalcula todos los precios**, guarda el pedido con un código correlativo (`CB-131`) y genera un mensaje prearmado.
 3. El navegador abre WhatsApp hacia el número del local con ese mensaje, y la página pasa al **seguimiento en vivo** del pedido.
-4. En el panel, el empleado ve el pedido en la columna "Pendiente". Si es delivery, **fija el costo de envío** (zona o monto manual) y le escribe al cliente para confirmar, con el desglose y el alias si paga por transferencia.
-5. Cuando el cliente confirma, el empleado marca **venta concretada**. Ese mensaje lleva el link de seguimiento.
+4. En el panel, el pedido aparece solo en la columna "Pendiente" (la app **no manda** ningún mensaje de confirmación). El empleado le contesta al cliente **a mano en su WhatsApp**, que ya tiene el pedido escrito. Si es delivery, le informa el envío y lo **fija en la tarjeta** (zona o monto manual).
+5. Cuando el cliente confirma y manda el comprobante (si transfiere), el empleado toca **"Cliente confirmó y pagó · enviar seguimiento"**: es el único mensaje que la app arma en este paso, e incluye el link de seguimiento. Marca la **venta concretada**.
 6. El pedido avanza por cocina, luego reparto o retiro, y termina en entregado. Se imprime una **comanda térmica de 80 mm** sin precios para quien cocina.
 7. Al terminar la jornada, **Cerrar caja** archiva los pedidos entregados y calcula totales por medio de pago, envíos, lo vendido e insumos consumidos.
 8. A los 30 días, un cron borra los datos personales y conserva importes y productos.
@@ -87,8 +87,8 @@ Varios identificadores del código conservan nombres del rubro original (hamburg
 | `isCheddarSlices` | Marca de un ingrediente que se **cuenta como insumo** en el cierre (fetas de queso). |
 | `trays_per_unit` (bandejas) | Envases o porciones de acompañamiento por unidad vendida. |
 | `pending_wsp` | Estado "pendiente de confirmar por WhatsApp" (o recién cargado en mostrador). |
-| `wsp_requested` | Ya se le mandó al cliente el pedido de confirmación (paso 1). |
-| `wsp_confirmed` | El cliente confirmó: **venta concretada** (paso 2). |
+| `wsp_requested` | En desuso: el panel ya no lo marca (antes indicaba que se había mandado el pedido de confirmación). Se conserva en la base y la API por compatibilidad. |
+| `wsp_confirmed` | El cliente confirmó y pagó, y se le mandó el link de seguimiento: **venta concretada**. |
 | `CB-` | Prefijo del código de pedido. |
 | `cb_admin` | Cookie de sesión del panel. |
 | `source: "web" \| "pos"` | Origen: tienda online o mostrador. |
@@ -148,7 +148,7 @@ Contratos en `src/types/domain.ts`. Tablas en `supabase/schema.sql`: `store_sett
 | `subtotal`, `delivery_fee`, `total` | Invariante: `total = subtotal + delivery_fee`, siempre. |
 | `status` | Máquina de estados (§6.4). |
 | `whatsapp_message` | Mensaje prearmado cliente→local, generado al crear el pedido. |
-| `wsp_requested`, `wsp_confirmed` | Pasos 1 y 2 de la confirmación (§6.5). |
+| `wsp_requested`, `wsp_confirmed` | `wsp_requested` en desuso; `wsp_confirmed` = venta concretada (§6.5). |
 | `closure_id` | `null` mientras la caja está abierta. |
 | `created_at`, `updated_at` | `updated_at` se usa para el vencimiento del seguimiento y para la retención. |
 
@@ -282,15 +282,17 @@ Reglas:
 - **No hay flujo de cancelación en la UI:** un pedido que no va se **borra** (con opción de Deshacer). El estado `cancelled` existe y el resto del sistema lo respeta (no suma en caja, el buscador no lo encuentra, el seguimiento vence).
 - Si el CHECK constraint de la base no acepta `ready_pickup` (base sin migrar), se guarda como `delivering`, que para un pickup equivale a lo mismo.
 
-### 6.5. Confirmación por WhatsApp en dos pasos (solo pedidos web)
+### 6.5. Confirmación por WhatsApp (solo pedidos web)
+
+La conversación de confirmación la hace el empleado **a mano en su WhatsApp**: el pedido ya le llegó escrito por el cliente (§9.1) y se cargó solo en "Pendiente". La app no manda mensajes de confirmación ni de cobro; solo arma el del seguimiento.
 
 En la tarjeta del pedido pendiente:
 
-0. **Si es delivery y el envío no está fijado:** aparece "Elegir zona de envío", con un botón por zona y un campo "Otro monto". Los botones 1 y 2 quedan **bloqueados** ("Primero definí el envío"). Al elegir, `PATCH /api/orders/[code]` con `delivery_zone_id` (o `"manual"` + `delivery_fee`), y el servidor recalcula el total. Un monto manual de **0** cuenta como fijado (envío gratis).
-1. **"1. Pedir confirmación por WSP":** abre WhatsApp hacia el **cliente** con el mensaje de confirmación (§9.2) y marca `wsp_requested = true` (el botón queda "hecho").
-2. **"2. Cliente confirmó":** abre WhatsApp con el mensaje corto **"pedido confirmado + link"** (§9.4), sin repetir desglose ni alias (ya fueron en el paso 1), y marca `wsp_confirmed = true` → "Venta concretada · Paso 2 de 2". Se puede desmarcar.
-   - Ya confirmado, el botón pasa a "Cliente confirmó · reenviar link" y manda ese mismo mensaje corto.
-   - WhatsApp se abre **dentro del toque** del usuario y antes del fetch, para que el navegador no bloquee la ventana emergente.
+0. **Si es delivery y el envío no está fijado:** aparece "Elegir zona de envío", con un desplegable de zonas y un campo "Otro monto". El botón de seguimiento queda **bloqueado** ("Primero definí el envío"). El empleado le pasa el monto al cliente por WhatsApp y lo fija en la tarjeta: `PATCH /api/orders/[code]` con `delivery_zone_id` (o `"manual"` + `delivery_fee`), y el servidor recalcula el total. Un monto manual de **0** cuenta como fijado (envío gratis).
+1. **"Cliente confirmó y pagó · enviar seguimiento":** cuando el cliente confirmó (y mandó el comprobante, si paga por transferencia), abre WhatsApp con el mensaje corto **"pedido confirmado + link"** (§9.4) y marca `wsp_confirmed = true` → "Venta concretada · Seguimiento enviado". Se puede desmarcar.
+   - Ya confirmado, el botón pasa a "Reenviar link de seguimiento" y manda ese mismo mensaje.
+   - El mensaje se entrega según el modo del equipo (§9) y **dentro del toque** del usuario, antes del fetch, para que el navegador no bloquee la apertura.
+   - Sin teléfono, el botón es "Marcar venta confirmada" (no envía nada).
 
 Los pedidos POS nacen confirmados. Su botón "WSP" de la cabecera manda directamente el mensaje de confirmado (con alias si es transferencia), útil para clientes que pidieron solo por WhatsApp.
 
@@ -355,25 +357,21 @@ Subtotal / Envío (zona o "a confirmar (desde $X)") / TOTAL
 Pago: Transferencia (Alias …) | Efectivo (Abona con $X · Vuelto $Y) | Efectivo (Pago justo) | Efectivo
 ```
 
-### 9.2. Local → cliente, paso 1: pedido de confirmación (`buildCustomerWhatsappUrl`, sin confirmar)
+### 9.2. Local → cliente: pedido de confirmación (ya no lo usa el panel)
 
-> Hola {nombre}! Te escribimos de *{Local}* por tu pedido *#CB-131*. Recibimos tu pedido Productos $X + Envío (Zona) $Y = Total *$Z*, ¿lo confirmamos? Transferí *$Z* al alias *{alias}* y mandanos el comprobante por acá.
-
-- El desglose aparece solo si es delivery con envío fijado. Si no, va solo el total.
-- La frase de transferencia aparece solo si el pago es por transferencia y hay alias.
-- No lleva link de seguimiento (todavía no está confirmado).
+El panel **no manda** este mensaje: la confirmación y el cobro los hace el empleado escribiendo a mano. `buildCustomerWhatsappUrl` conserva la variante sin confirmar (desglose, total y alias si es transferencia) por compatibilidad y tests, pero ningún botón la usa.
 
 ### 9.3. Local → cliente: confirmado completo (pedidos de mostrador)
 
 > ¡Tu pedido está confirmado! {desglose}{frase de transferencia} Para ver el estado de tu pedido entrá acá: {link}
 
-Lo usa el botón "WSP" de los pedidos POS: esos clientes nunca recibieron el mensaje 1, así que este lleva desglose y alias (si es transferencia).
+Lo usa el botón "WSP" de los pedidos POS: esos clientes no escribieron por la web, así que este mensaje lleva desglose y alias (si es transferencia).
 
 ### 9.4. Local → cliente: confirmado corto (`trackingOnly`, pedidos web)
 
 > ¡Tu pedido *#CB-131* está confirmado! Para ver el estado de tu pedido entrá acá: {link}
 
-Lo mandan el botón 2 y su reenvío. Solo el link: el desglose y el pedido de transferencia ya fueron en el paso 1.
+Lo manda el botón "Cliente confirmó y pagó · enviar seguimiento" y su reenvío. Solo el link: el desglose y el alias ya los pasó el empleado por WhatsApp y están en el mensaje del cliente.
 
 ### 9.5. Local → cliente: salió el cadete (`buildOnTheWayWhatsappUrl`)
 
@@ -411,7 +409,7 @@ Textos de estado para el cliente: "Recibimos tu pedido" (pendiente sin confirmar
 
 Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, retroceder y, en algunos casos, un atajo (pickup en preparación → "Ya entregado").
 
-**Tarjetas desplegables.** Por defecto cada tarjeta está **contraída** y muestra lo mínimo para operar: posición, código, nombre, espera, tipo de entrega con zona o "Envío a confirmar", insumo principal, resumen de lo pedido, aviso de comentarios o ingredientes quitados, pago, total y **un solo botón con el próximo paso** del pedido (elegir zona, pedir confirmación, cliente confirmó, confirmar a cocina, enviar a reparto, entregar). Tocando el resumen se despliega el detalle completo con el resto de las acciones. El navegador recuerda qué tarjetas quedaron abiertas, cada columna tiene "Expandir / Contraer" todas, y un pedido recién llegado titila unos segundos. Las zonas de envío se eligen en un desplegable de una línea.
+**Tarjetas desplegables.** Por defecto cada tarjeta está **contraída** y muestra lo mínimo para operar: posición, código, nombre, espera, tipo de entrega con zona o "Envío a confirmar", insumo principal, resumen de lo pedido, aviso de comentarios o ingredientes quitados, pago, total y **un solo botón con el próximo paso** del pedido (elegir zona, cliente confirmó y pagó · enviar seguimiento, confirmar a cocina, enviar a reparto, entregar). Tocando el resumen se despliega el detalle completo con el resto de las acciones. El navegador recuerda qué tarjetas quedaron abiertas, cada columna tiene "Expandir / Contraer" todas, y un pedido recién llegado titila unos segundos. Las zonas de envío se eligen en un desplegable de una línea.
 
 ### 11.2. Comanda térmica 80 mm (`ThermalTicketDialog`)
 
@@ -559,7 +557,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 - Un delivery web nace con envío 0 y sin zona. Fijar una zona o un monto manual (incluso 0) recalcula el total. Una zona inexistente o un monto negativo o no numérico se rechazan.
 - Editar un pedido sin elegir zona no le asigna la primera zona.
 - Aviso de salió el cadete: en efectivo recuerda el total y el vuelto; con transferencia no habla del pago.
-- Mensaje 1: sin link. Con transferencia: total + alias + comprobante. Con efectivo: sin alias. Confirmado completo (mostrador): link (y alias si es transferencia). Confirmado corto (botón 2 web y reenvío): solo link.
+- Pedido confirmado sin confirmar: ya no se manda desde la app. Confirmado completo (mostrador): link (y alias si es transferencia). Confirmado corto (botón de seguimiento web y reenvío): solo link.
 - Seguimiento: con llave 200, sin llave o con llave mala 404, vencido 410 sin datos.
 - La carta pública no expone pedidos, cierres ni el PIN.
 - Cierre: `cash + transfer = total`, `delivery_fees_total = Σ envíos`, pedidos cancelados excluidos, insumos coherentes con los ítems.
@@ -577,7 +575,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 | Guardar el pedido **antes** de abrir WhatsApp | Si el cliente no manda el mensaje, el pedido no se pierde. El local puede escribirle. |
 | La web no elige zona de envío | El cliente no conoce los límites de zona. El empleado mira la dirección y fija el monto antes de cobrar. Evita reclamos. |
 | Envío fijado **antes** del mensaje de confirmación | El cliente transfiere una sola vez el monto correcto. Antes se transfería sin envío y había que pedir una segunda transferencia. |
-| Confirmación en dos pasos (`wsp_requested`, `wsp_confirmed`) | Distingue "le escribí" de "me confirmó". Solo los confirmados pasan a cocina. |
+| Confirmación manual + marca `wsp_confirmed` | La conversación y el cobro son humanos por WhatsApp; la app solo registra "me confirmó" al mandar el seguimiento. Solo los confirmados pasan a cocina. |
 | POS nace confirmado | El cliente está presente o ya acordó por WhatsApp. |
 | Precios congelados en el pedido y en el cierre | Cambiar la carta no altera ventas pasadas ni pedidos en curso. |
 | Edición conserva el precio de líneas existentes | No se cobra al cliente un aumento posterior a su pedido. |
@@ -610,7 +608,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 
 ### 20.1. Qué es genérico (se reutiliza tal cual)
 
-Flujo de pedido web y POS, confirmación por WhatsApp en dos pasos, envío fijado por el empleado, máquina de estados y kanban, seguimiento con llave y vencimiento, buscador, comanda térmica, cierre de caja con totales, sesión y límites de intentos, retención de datos, Deshacer, modo dual de persistencia, tests de trazado.
+Flujo de pedido web y POS, confirmación por WhatsApp con envío del seguimiento, envío fijado por el empleado, máquina de estados y kanban, seguimiento con llave y vencimiento, buscador, comanda térmica, cierre de caja con totales, sesión y límites de intentos, retención de datos, Deshacer, modo dual de persistencia, tests de trazado.
 
 ### 20.2. Qué hay que cambiar (puntos con marca, rubro o país)
 

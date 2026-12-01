@@ -29,7 +29,7 @@ Tu trabajo es **interrogar al usuario sin piedad pero con criterio** sobre el ne
 3. **Catálogo.** Categorías, variantes de tamaño (`patties`), base (`bread`), ingredientes quitables y recetas modulares, ingrediente controlado, acompañamientos vendibles aparte, combos y promos. Usá la tabla de rubros de §20.3 como ejemplo.
 4. **Entrega y zonas.** Zonas y precios, quién fija el envío (el empleado, como hoy), retiro y dirección.
 5. **Pagos.** Efectivo, transferencia, vuelto, alias. Qué se muestra y cuándo.
-6. **WhatsApp.** Número del local, textos de los 4 mensajes (pedido, confirmación, confirmado con link, salió el cadete), y cómo se envían desde el panel (app de escritorio, copiar o web; `src/lib/wsp-send.ts`). El sistema no usa la API oficial.
+6. **WhatsApp.** Número del local, quién confirma y cobra (hoy el empleado, a mano por WhatsApp), textos de los mensajes que arma la app (pedido del cliente al local, seguimiento al confirmar, confirmado completo de mostrador, salió el cadete), y cómo se envían desde el panel (app de escritorio, copiar o web; `src/lib/wsp-send.ts`). El sistema no usa la API oficial.
 7. **Cierre de caja e insumos.** Qué cuenta el negocio al cerrar (unidad principal, base, ingrediente controlado) y qué debe imprimir la comanda de 80 mm.
 8. **Localización.** País, moneda, zona horaria, normalización de teléfonos (hoy Argentina, área `342`), formato de números. (§20.2)
 9. **Operación y seguridad.** Base de datos y variables de entorno, PIN inicial, retención de datos personales y texto de `/privacidad` con la ley del país, contacto del desarrollador (`developer.ts`).

@@ -397,23 +397,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
     }
   };
 
-  const handleMarkWspRequested = async (code: string) => {
-    try {
-      const res = await fetch(`/api/orders/${code}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ wsp_requested: true }),
-      });
-      if (res.status === 401) {
-        handleUnauthorized();
-        return;
-      }
-      if (res.ok) await refresh();
-    } catch {
-      // Si falla, el botón simplemente no cambia de color; el mensaje igual se abrió en WhatsApp.
-    }
-  };
-
   const handleToggleWspConfirmed = async (code: string, nextConfirmed: boolean) => {
     setBusyOrderCode(code);
     try {
@@ -1190,7 +1173,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
                           handleToggleWspConfirmed(order.code, !order.wsp_confirmed)
                         }
                         onConfirmSale={() => handleConfirmSaleAndSendLink(order)}
-                        onRequestSent={() => void handleMarkWspRequested(order.code)}
                         zones={settings.delivery_zones}
                         onSetShipping={(shipping) => void handleSetShipping(order.code, shipping)}
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
@@ -2057,7 +2039,6 @@ function OrderCard({
   busy,
   onToggleWsp,
   onConfirmSale,
-  onRequestSent,
   zones,
   onSetShipping,
   advanceDisabledReason,
@@ -2079,7 +2060,6 @@ function OrderCard({
   busy: boolean;
   onToggleWsp?: () => void;
   onConfirmSale?: () => void;
-  onRequestSent?: () => void;
   /** Zonas de envío del local: el empleado fija el envío antes de pedir la confirmación. */
   zones?: DeliveryZone[];
   onSetShipping?: (shipping: { zoneId: string } | { manualFee: number }) => void;
@@ -2145,7 +2125,7 @@ function OrderCard({
     .join(" + ");
   const paymentLabel = order.payment_method === "transfer" ? "Transferencia" : "Efectivo";
 
-  const confirmLabel = hasPhone ? "2. El cliente confirmó · enviar link" : "Marcar venta confirmada";
+  const confirmLabel = hasPhone ? "Cliente confirmó y pagó · enviar seguimiento" : "Marcar venta confirmada";
 
   /** Próximo paso, visible con la tarjeta contraída: la operación sigue siendo de un toque. */
   const renderPrimaryAction = () => {
@@ -2160,23 +2140,6 @@ function OrderCard({
             <MapPin className="h-4 w-4" />
             Elegir zona de envío
           </button>
-        );
-      }
-      if (hasPhone && !order.wsp_requested) {
-        return (
-          <a
-            href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => {
-              wspClick(e, buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias }), order.customer_name);
-              onRequestSent?.();
-            }}
-            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/15"
-          >
-            <MessageCircle className="h-4 w-4" />
-            1. Pedir confirmación por WSP
-          </a>
         );
       }
       return (
@@ -2460,7 +2423,7 @@ function OrderCard({
                 <>
                   <span className="inline-flex items-center gap-1 text-emerald-200">
                     <Check className="h-3.5 w-3.5" />
-                    Venta concretada · Paso 2 de 2
+                    Venta concretada · Seguimiento enviado
                   </span>
                   <button
                     type="button"
@@ -2472,7 +2435,7 @@ function OrderCard({
                   </button>
                 </>
               ) : (
-                <span className="text-red-200">Falta confirmar la venta · Paso 1 de 2</span>
+                <span className="text-red-200">Esperando confirmación y comprobante del cliente</span>
               )}
             </p>
 
@@ -2538,29 +2501,6 @@ function OrderCard({
                   Primero definí el envío
                 </button>
               )}
-              {hasPhone && !needsShippingStep && (
-                <a
-                  href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    wspClick(e, buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias }), order.customer_name);
-                    if (!order.wsp_requested && !order.wsp_confirmed) onRequestSent?.();
-                  }}
-                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
-                    order.wsp_requested || order.wsp_confirmed
-                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
-                      : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
-                  }`}
-                >
-                  {order.wsp_requested || order.wsp_confirmed ? (
-                    <Check className="h-4 w-4" />
-                  ) : (
-                    <MessageCircle className="h-4 w-4" />
-                  )}
-                  1. Pedir confirmación por WSP
-                </a>
-              )}
               {hasPhone && order.wsp_confirmed ? (
                 <a
                   href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}
@@ -2572,7 +2512,7 @@ function OrderCard({
                   className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"
                 >
                   <Check className="h-4 w-4" />
-                  2. Cliente confirmó · reenviar link
+                  Reenviar link de seguimiento
                 </a>
               ) : (
                 <button
@@ -2586,11 +2526,7 @@ function OrderCard({
                   }`}
                 >
                   <Check className="h-4 w-4" />
-                  {order.wsp_confirmed
-                    ? "2. Cliente confirmó"
-                    : hasPhone
-                      ? "2. El cliente confirmó · enviar link"
-                      : "Marcar venta confirmada"}
+                  {order.wsp_confirmed ? "Venta confirmada" : confirmLabel}
                 </button>
               )}
             </div>

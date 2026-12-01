@@ -199,8 +199,9 @@ export function buildOnTheWayWhatsappUrl(order: {
 }
 
 /**
- * Mensaje del local al cliente. Antes de confirmar la venta (`wsp_confirmed`) solo pide
- * confirmación; recién con el pedido confirmado se manda el link de seguimiento.
+ * Mensaje del local al cliente. El panel solo usa las variantes confirmadas (`trackingOnly` en pedidos
+ * web, completo en mostrador): la confirmación previa ya no se manda desde la app, el empleado
+ * responde a mano por WhatsApp. La variante sin confirmar se conserva por compatibilidad y tests.
  */
 export function buildCustomerWhatsappUrl(order: {
   id: string;
