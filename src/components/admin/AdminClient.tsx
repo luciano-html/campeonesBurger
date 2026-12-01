@@ -2,6 +2,7 @@
 
 import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { ReportProblemDialog } from "@/components/ReportProblemDialog";
+import { setCardsExpanded, useExpandedCards } from "@/lib/card-expansion";
 import { ErrorReportsPanel } from "@/components/admin/ErrorReportsPanel";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -16,7 +17,11 @@ import {
   ExternalLink,
   FolderPlus,
   Lock,
+  ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   LifeBuoy,
+  MessageSquareWarning,
   LogOut,
   Flag,
   MapPin,
@@ -1162,9 +1167,12 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     <span className="h-2 w-2 rounded-full bg-amber-400" />
                     Pendiente WSP/MOSTRADOR
                   </h2>
-                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
-                    {pendingOrders.length}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <ExpandAllToggle ids={pendingOrders.map((o) => o.id)} />
+                    <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                      {pendingOrders.length}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
@@ -1212,6 +1220,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     En preparación
                   </h2>
                   <div className="flex items-center gap-1.5">
+                    <ExpandAllToggle ids={preparingOrders.map((o) => o.id)} />
                     {preparingPatties > 0 && (
                       <span className="rounded border border-celeste/40 bg-celeste/15 px-2 py-0.5 text-[11px] font-extrabold text-celeste tabular-nums">
                         {preparingPatties} med. en plancha
@@ -1275,9 +1284,12 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     <span className="h-2 w-2 rounded-full bg-sky-300" />
                     En reparto
                   </h2>
-                  <span className="text-xs font-bold text-celeste-soft tabular-nums">
-                    {deliveringOrders.length}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <ExpandAllToggle ids={deliveringOrders.map((o) => o.id)} />
+                    <span className="text-xs font-bold text-celeste-soft tabular-nums">
+                      {deliveringOrders.length}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5 lg:max-h-[65vh] lg:overflow-y-auto lg:pr-1">
@@ -1319,6 +1331,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     <span className="text-xs font-bold text-celeste-soft tabular-nums">
                       {completedOrders.length}
                     </span>
+                    <ExpandAllToggle ids={[...readyPickupOrders, ...completedOrders].map((o) => o.id)} />
                     {readyPickupOrders.length > 0 && (
                       <span className="rounded border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-200 tabular-nums">
                         {readyPickupOrders.length} por entregar
@@ -2016,6 +2029,25 @@ function EmptyColumn({ text }: { text: string }) {
   );
 }
 
+/** "Expandir todas / Contraer todas" en el título de cada columna del tablero. */
+function ExpandAllToggle({ ids }: { ids: string[] }) {
+  const expandedCards = useExpandedCards();
+  if (ids.length === 0) return null;
+  const allExpanded = ids.every((id) => expandedCards.has(id));
+  return (
+    <button
+      type="button"
+      onClick={() => setCardsExpanded(ids, !allExpanded)}
+      title={allExpanded ? "Contraer todas las tarjetas" : "Expandir todas las tarjetas"}
+      aria-label={allExpanded ? "Contraer todas las tarjetas de la columna" : "Expandir todas las tarjetas de la columna"}
+      className="inline-flex items-center gap-1 rounded-md border border-navy-border px-1.5 py-0.5 text-[10px] font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
+    >
+      {allExpanded ? <ChevronsDownUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
+      {allExpanded ? "Contraer" : "Expandir"}
+    </button>
+  );
+}
+
 function OrderCard({
   order,
   transferAlias,
@@ -2087,9 +2119,106 @@ function OrderCard({
       ? order.cash_tendered - order.total
       : 0;
 
+  const expandedCards = useExpandedCards();
+  const expanded = expandedCards.has(order.id);
+  const toggleExpanded = () => setCardsExpanded([order.id], !expanded);
+  const bodyId = `order-body-${order.id}`;
+  // Pedido recién llegado: el borde titila unos segundos (solo si entró hace menos de 1 minuto)
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (Date.now() - new Date(order.created_at).getTime() > 60_000) return;
+    setFresh(true);
+    const t = window.setTimeout(() => setFresh(false), 6500);
+    return () => window.clearTimeout(t);
+  }, [order.created_at]);
+
+  const hasComments = order.items.some(
+    (item) => item.comment.trim() || (item.removed_ingredients?.length ?? 0) > 0
+  );
+  const itemsSummary = order.items
+    .map(
+      (item) =>
+        `${item.quantity}x ${item.name}${!item.combo_items?.length && item.patties > 0 ? ` (${item.variantLabel})` : ""}`
+    )
+    .join(" + ");
+  const paymentLabel = order.payment_method === "transfer" ? "Transferencia" : "Efectivo";
+
+  const confirmLabel = hasPhone ? "2. El cliente confirmó · enviar link" : "Marcar venta confirmada";
+
+  /** Próximo paso, visible con la tarjeta contraída: la operación sigue siendo de un toque. */
+  const renderPrimaryAction = () => {
+    if (isWspFlow && !order.wsp_confirmed) {
+      if (needsShippingStep) {
+        return (
+          <button
+            type="button"
+            onClick={() => setCardsExpanded([order.id], true)}
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-gold/60 bg-gold/10 px-3 py-2 text-xs font-extrabold text-gold transition hover:bg-gold/20"
+          >
+            <MapPin className="h-4 w-4" />
+            Elegir zona de envío
+          </button>
+        );
+      }
+      if (hasPhone && !order.wsp_requested) {
+        return (
+          <a
+            href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => onRequestSent?.()}
+            className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/15"
+          >
+            <MessageCircle className="h-4 w-4" />
+            1. Pedir confirmación por WSP
+          </a>
+        );
+      }
+      return (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onConfirmSale ?? onToggleWsp}
+          className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-red-400/50 bg-red-500/15 px-3 py-2 text-xs font-extrabold text-red-100 transition hover:bg-red-500/25 disabled:opacity-50"
+        >
+          <Check className="h-4 w-4" />
+          {confirmLabel}
+        </button>
+      );
+    }
+    if ((onAdvance && advanceLabel && !advanceDisabledReason) || (onQuickAdvance && quickAdvanceLabel)) {
+      return (
+        <div className="flex gap-2">
+          {onAdvance && advanceLabel && !advanceDisabledReason && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onAdvance}
+              className="min-h-[44px] flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:opacity-60"
+            >
+              {advanceLabel}
+            </button>
+          )}
+          {onQuickAdvance && quickAdvanceLabel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onQuickAdvance}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {quickAdvanceLabel}
+            </button>
+          )}
+        </div>
+      );
+    }
+    return null;
+  };
+
   return (
     <article
-      className={`rounded-lg border bg-[#0E213B] p-3 ${
+      className={`rounded-lg border bg-[#0E213B] p-3 ${fresh ? "cb-fresh" : ""} ${
         isWspFlow
           ? order.wsp_confirmed
             ? "border-emerald-400/50"
@@ -2097,9 +2226,16 @@ function OrderCard({
           : "border-navy-border"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5">
+      {/* Resumen (siempre visible): tocarlo despliega u oculta el detalle */}
+      <button
+        type="button"
+        onClick={toggleExpanded}
+        aria-expanded={expanded}
+        aria-controls={bodyId}
+        className="block w-full rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-celeste"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {queuePosition !== undefined && (
               <span
                 title={`Llegada #${queuePosition} en fila`}
@@ -2108,38 +2244,82 @@ function OrderCard({
                 #{queuePosition}
               </span>
             )}
-            <span className="font-mono text-sm font-extrabold text-gold tabular-nums">
-              #{order.code}
-            </span>
-            <span className="inline-flex items-center gap-1 rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[11px] font-semibold text-celeste-soft">
-              {order.fulfillment_type === "delivery" ? (
-                <>
-                  <Truck className="h-3 w-3 text-celeste" />
-                  Delivery
-                </>
-              ) : (
-                <>
-                  <Store className="h-3 w-3 text-celeste" />
-                  Retiro
-                </>
-              )}
-            </span>
-            {orderPatties > 0 && (
-              <span className="rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 text-[11px] font-bold text-celeste tabular-nums">
-                {orderPatties} med.
-              </span>
-            )}
-            {!hasPhone && (
-              <span className="rounded border border-celeste/35 bg-celeste/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-celeste">
-                Local
-              </span>
-            )}
+            <span className="font-mono text-sm font-extrabold text-gold tabular-nums">#{order.code}</span>
+            <span className="min-w-0 truncate text-sm font-bold text-[#F8FAFC]">{order.customer_name}</span>
           </div>
-          <p className="mt-1 text-sm font-bold text-[#F8FAFC]">{order.customer_name}</p>
-          {hasPhone && (
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="text-xs text-celeste-soft tabular-nums">{order.customer_phone}</span>
-              {!isWspFlow && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className={`text-[11px] tabular-nums ${waitTone}`}>{minutesAgo(order.created_at)}</span>
+            <ChevronDown
+              className={`h-4 w-4 text-celeste transition-transform ${expanded ? "rotate-180" : ""}`}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="inline-flex items-center gap-1 rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 font-semibold text-celeste-soft">
+            {order.fulfillment_type === "delivery" ? (
+              <>
+                <Truck className="h-3 w-3 text-celeste" />
+                Delivery
+              </>
+            ) : (
+              <>
+                <Store className="h-3 w-3 text-celeste" />
+                Retiro
+              </>
+            )}
+          </span>
+          {order.fulfillment_type === "delivery" &&
+            (shippingPending ? (
+              <span className="font-bold text-gold">Envío a confirmar</span>
+            ) : (
+              <span className="font-semibold text-celeste">
+                {order.delivery_zone_name ?? "Envío"} · {formatARS(order.delivery_fee)}
+              </span>
+            ))}
+          {orderPatties > 0 && (
+            <span className="rounded border border-navy-border bg-[#071426] px-1.5 py-0.5 font-bold text-celeste tabular-nums">
+              {orderPatties} med.
+            </span>
+          )}
+          {!hasPhone && (
+            <span className="rounded border border-celeste/35 bg-celeste/10 px-1.5 py-0.5 text-[10px] font-bold uppercase text-celeste">
+              Local
+            </span>
+          )}
+        </div>
+
+        <p className="mt-1 line-clamp-1 text-xs text-[#F8FAFC]">{itemsSummary}</p>
+
+        <div className="mt-1 flex items-center justify-between gap-2 text-xs tabular-nums">
+          {hasComments ? (
+            <span className="inline-flex items-center gap-1 font-bold text-amber-200">
+              <MessageSquareWarning className="h-3.5 w-3.5" />
+              Tiene comentarios
+            </span>
+          ) : (
+            <span />
+          )}
+          <span className="shrink-0">
+            <span className="font-semibold text-celeste-soft">{paymentLabel} · </span>
+            <span className="font-extrabold text-gold">{formatARS(order.total)}</span>
+          </span>
+        </div>
+      </button>
+
+      {!expanded && <div className="mt-2.5">{renderPrimaryAction()}</div>}
+
+      {expanded && (
+        <div id={bodyId}>
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-navy-border/70 pt-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-celeste-soft tabular-nums">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3" />
+                {formatTimeAR(order.created_at)}
+              </span>
+              {hasPhone && <span>{order.customer_phone}</span>}
+              {hasPhone && !isWspFlow && (
                 <a
                   href={buildCustomerWhatsappUrl(order, { transferAlias })}
                   target="_blank"
@@ -2153,336 +2333,331 @@ function OrderCard({
                 </a>
               )}
             </div>
-          )}
-        </div>
-
-        <div className="flex flex-col items-end gap-1.5">
-          <div className="text-right tabular-nums">
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-celeste-soft">
-              <Clock className="h-3 w-3" />
-              {formatTimeAR(order.created_at)}
-            </span>
-            <p className={`text-[11px] ${waitTone}`}>{minutesAgo(order.created_at)}</p>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onEdit}
-              title={`Editar pedido ${order.code}`}
-              aria-label={`Editar pedido ${order.code}`}
-              className="inline-flex items-center gap-1 rounded-md border border-navy-border bg-[#071426] px-2 py-1 text-[11px] font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
-            >
-              <Pencil className="h-3 w-3 text-celeste" />
-              Editar
-            </button>
-            {onReport && (
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={onReport}
-                title={`Reportar un problema con el pedido ${order.code}`}
-                aria-label={`Reportar un problema con el pedido ${order.code}`}
-                className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
+                disabled={busy}
+                onClick={onEdit}
+                title={`Editar pedido ${order.code}`}
+                aria-label={`Editar pedido ${order.code}`}
+                className="inline-flex items-center gap-1 rounded-md border border-navy-border bg-[#071426] px-2 py-1 text-[11px] font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
               >
-                <Flag className="h-3.5 w-3.5" />
+                <Pencil className="h-3 w-3 text-celeste" />
+                Editar
               </button>
-            )}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onDelete}
-              title={`Eliminar pedido ${order.code}`}
-              aria-label={`Eliminar pedido ${order.code}`}
-              className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-red-400/60 hover:text-red-300 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Dirección y Zona de envío visibles en todos los estados */}
-      {order.fulfillment_type === "delivery" ? (
-        <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-celeste/45 bg-celeste/10 px-2.5 py-2 text-xs">
-          <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
-          <div className="min-w-0">
-            {order.delivery_zone_name && (
-              <p className="text-[11px] font-extrabold text-celeste">
-                Zona: {order.delivery_zone_name} ({formatARS(order.delivery_fee)})
-              </p>
-            )}
-            <p className="font-bold text-[#F8FAFC]">
-              {order.address?.trim() || "Sin dirección cargada — tocá Editar"}
-            </p>
-            {order.address_notes?.trim() ? (
-              <p className="mt-0.5 text-[11px] text-celeste-soft">
-                Ref: {order.address_notes.trim()}
-              </p>
-            ) : null}
-          </div>
-        </div>
-      ) : (
-        <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-xs text-celeste-soft">
-          <Store className="h-3.5 w-3.5 shrink-0 text-celeste" />
-          <span>Retira en local / mostrador</span>
-        </div>
-      )}
-
-      {/* Ítems y comentarios destacados */}
-      <ul className="mt-2.5 space-y-2 border-t border-navy-border/70 pt-2.5">
-        {order.items.map((item, idx) => (
-          <li key={`${item.productId}-${idx}`} className="text-xs">
-            <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC] tabular-nums">
-              <span>
-                {item.quantity}x {item.name}{" "}
-                {!item.combo_items?.length && item.patties > 0 && (
-                  <span className="text-celeste">({item.variantLabel})</span>
-                )}
-              </span>
-              <span className="tabular-nums text-celeste-soft">
-                {formatARS(item.unitPrice * item.quantity)}
-              </span>
-            </div>
-            {item.combo_items?.length ? (
-              <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
-                {item.combo_items
-                  .map(
-                    (sub) =>
-                      `${sub.quantity * item.quantity}x ${sub.name}${sub.patties > 0 ? ` (${sub.variantLabel})` : ""}`
-                  )
-                  .join(" + ")}
-              </p>
-            ) : null}
-            {item.comment.trim() && (
-              <p className="mt-1 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
-                Comentario: {item.comment.trim()}
-              </p>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-3 flex items-center justify-between gap-2 border-t border-navy-border/70 pt-2.5 text-xs tabular-nums">
-        <span className="font-semibold text-celeste-soft">
-          {order.payment_method === "transfer"
-            ? "Transferencia"
-            : cashChange > 0 && order.cash_tendered
-              ? `Efectivo (paga ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)})`
-              : "Efectivo"}
-        </span>
-        <span className="shrink-0 text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
-      </div>
-
-      {isWspFlow && (
-        <div
-          className={`mt-3 rounded-lg border p-2.5 ${
-            order.wsp_confirmed
-              ? "border-emerald-400/40 bg-emerald-500/10"
-              : "border-red-400/40 bg-red-500/10"
-          }`}
-        >
-          <p className="mb-2 flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wide">
-            {order.wsp_confirmed ? (
-              <>
-                <span className="inline-flex items-center gap-1 text-emerald-200">
-                  <Check className="h-3.5 w-3.5" />
-                  Venta concretada · Paso 2 de 2
-                </span>
+              {onReport && (
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={onToggleWsp}
-                  className="text-[11px] font-bold normal-case text-celeste-soft underline-offset-2 hover:text-[#F8FAFC] hover:underline disabled:opacity-50"
+                  onClick={onReport}
+                  title={`Reportar un problema con el pedido ${order.code}`}
+                  aria-label={`Reportar un problema con el pedido ${order.code}`}
+                  className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
                 >
-                  Desmarcar
+                  <Flag className="h-3.5 w-3.5" />
                 </button>
-              </>
-            ) : (
-              <span className="text-red-200">Falta confirmar la venta · Paso 1 de 2</span>
-            )}
-          </p>
-
-          <div className="space-y-2">
-            {needsShippingStep && (
-              <div className="rounded-lg border border-gold/40 bg-gold/10 p-2">
-                <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wide text-gold">
-                  Elegir zona de envío
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {(zones ?? []).map((zone) => (
-                    <button
-                      key={zone.id}
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onSetShipping?.({ zoneId: zone.id })}
-                      className="rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-[11px] font-bold text-[#F8FAFC] transition hover:border-gold hover:text-gold disabled:opacity-50"
-                    >
-                      {zone.name} · {formatARS(zone.price)}
-                    </button>
-                  ))}
-                </div>
-                <form
-                  className="mt-1.5 flex items-center gap-1.5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const amount = Number(manualShipping.replace(/\D/g, ""));
-                    if (manualShipping.trim() === "" || !Number.isFinite(amount)) return;
-                    onSetShipping?.({ manualFee: amount });
-                    setManualShipping("");
-                  }}
-                >
-                  <input
-                    value={manualShipping}
-                    onChange={(e) => setManualShipping(e.target.value)}
-                    inputMode="numeric"
-                    placeholder="Otro monto ($)"
-                    aria-label="Monto de envío manual"
-                    className="min-w-0 flex-1 rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-[11px] text-[#F8FAFC] placeholder:text-celeste-soft/60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy || manualShipping.trim() === ""}
-                    className="rounded-lg border border-gold/60 px-2.5 py-1.5 text-[11px] font-extrabold text-gold disabled:opacity-40"
-                  >
-                    Fijar
-                  </button>
-                </form>
-              </div>
-            )}
-            {hasPhone && needsShippingStep && (
+              )}
               <button
                 type="button"
-                disabled
-                className="flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-navy-border px-3 py-2 text-xs font-extrabold text-celeste-soft/60"
+                disabled={busy}
+                onClick={onDelete}
+                title={`Eliminar pedido ${order.code}`}
+                aria-label={`Eliminar pedido ${order.code}`}
+                className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-red-400/60 hover:text-red-300 disabled:opacity-50"
               >
-                <MessageCircle className="h-4 w-4" />
-                Primero definí el envío
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
-            )}
-            {hasPhone && !needsShippingStep && (
-              <a
-                href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => {
-                  if (!order.wsp_requested && !order.wsp_confirmed) onRequestSent?.();
-                }}
-                className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
-                  order.wsp_requested || order.wsp_confirmed
-                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
-                    : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
-                }`}
-              >
-                {order.wsp_requested || order.wsp_confirmed ? (
-                  <Check className="h-4 w-4" />
-                ) : (
-                  <MessageCircle className="h-4 w-4" />
-                )}
-                1. Pedir confirmación por WSP
-              </a>
-            )}
-            {hasPhone && order.wsp_confirmed ? (
-              <a
-                href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"
-              >
-                <Check className="h-4 w-4" />
-                2. Cliente confirmó · reenviar link
-              </a>
-            ) : (
-              <button
-                type="button"
-                disabled={busy || needsShippingStep}
-                onClick={order.wsp_confirmed ? undefined : (onConfirmSale ?? onToggleWsp)}
-                className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
-                  order.wsp_confirmed
-                    ? "border-emerald-400/60 bg-emerald-500 text-navy-deep"
-                    : "border-red-400/50 bg-red-500/15 text-red-100 hover:bg-red-500/25"
-                }`}
-              >
-                <Check className="h-4 w-4" />
-                {order.wsp_confirmed
-                  ? "2. Cliente confirmó"
-                  : hasPhone
-                    ? "2. El cliente confirmó · enviar link"
-                    : "Marcar venta confirmada"}
-              </button>
-            )}
+            </div>
           </div>
+
+        {/* Dirección y Zona de envío visibles en todos los estados */}
+        {order.fulfillment_type === "delivery" ? (
+          <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-celeste/45 bg-celeste/10 px-2.5 py-2 text-xs">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+            <div className="min-w-0">
+              {order.delivery_zone_name && (
+                <p className="text-[11px] font-extrabold text-celeste">
+                  Zona: {order.delivery_zone_name} ({formatARS(order.delivery_fee)})
+                </p>
+              )}
+              <p className="font-bold text-[#F8FAFC]">
+                {order.address?.trim() || "Sin dirección cargada — tocá Editar"}
+              </p>
+              {order.address_notes?.trim() ? (
+                <p className="mt-0.5 text-[11px] text-celeste-soft">
+                  Ref: {order.address_notes.trim()}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-2.5 flex items-center gap-1.5 rounded-lg border border-navy-border bg-[#071426] px-2.5 py-1.5 text-xs text-celeste-soft">
+            <Store className="h-3.5 w-3.5 shrink-0 text-celeste" />
+            <span>Retira en local / mostrador</span>
+          </div>
+        )}
+
+        {/* Ítems y comentarios destacados */}
+        <ul className="mt-2.5 space-y-2 border-t border-navy-border/70 pt-2.5">
+          {order.items.map((item, idx) => (
+            <li key={`${item.productId}-${idx}`} className="text-xs">
+              <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC] tabular-nums">
+                <span>
+                  {item.quantity}x {item.name}{" "}
+                  {!item.combo_items?.length && item.patties > 0 && (
+                    <span className="text-celeste">({item.variantLabel})</span>
+                  )}
+                </span>
+                <span className="tabular-nums text-celeste-soft">
+                  {formatARS(item.unitPrice * item.quantity)}
+                </span>
+              </div>
+              {item.combo_items?.length ? (
+                <p className="mt-0.5 text-[11px] text-celeste-soft tabular-nums">
+                  {item.combo_items
+                    .map(
+                      (sub) =>
+                        `${sub.quantity * item.quantity}x ${sub.name}${sub.patties > 0 ? ` (${sub.variantLabel})` : ""}`
+                    )
+                    .join(" + ")}
+                </p>
+              ) : null}
+              {item.comment.trim() && (
+                <p className="mt-1 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200">
+                  Comentario: {item.comment.trim()}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-navy-border/70 pt-2.5 text-xs tabular-nums">
+          <span className="font-semibold text-celeste-soft">
+            {order.payment_method === "transfer"
+              ? "Transferencia"
+              : cashChange > 0 && order.cash_tendered
+                ? `Efectivo (paga ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)})`
+                : "Efectivo"}
+          </span>
+          <span className="shrink-0 text-sm font-extrabold text-gold">{formatARS(order.total)}</span>
         </div>
-      )}
 
-      {canNotifyOnTheWay && (
-        <a
-          href={buildOnTheWayWhatsappUrl(order)}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => setOnTheWaySent(true)}
-          className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
-            onTheWaySent
-              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
-              : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
-          }`}
-        >
-          {onTheWaySent ? <Check className="h-4 w-4" /> : <Truck className="h-4 w-4" />}
-          {onTheWaySent ? "Aviso enviado · reenviar" : "Avisar por WSP que salió el cadete"}
-        </a>
-      )}
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        {onRevert && revertLabel && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onRevert}
-            title={revertLabel}
-            aria-label={revertLabel}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-navy-border bg-[#071426] px-2.5 py-2 text-xs font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
+        {isWspFlow && (
+          <div
+            className={`mt-3 rounded-lg border p-2.5 ${
+              order.wsp_confirmed
+                ? "border-emerald-400/40 bg-emerald-500/10"
+                : "border-red-400/40 bg-red-500/10"
+            }`}
           >
-            <Undo2 className="h-3.5 w-3.5" />
-            <span>Atrás</span>
-          </button>
+            <p className="mb-2 flex items-center justify-between gap-2 text-[11px] font-extrabold uppercase tracking-wide">
+              {order.wsp_confirmed ? (
+                <>
+                  <span className="inline-flex items-center gap-1 text-emerald-200">
+                    <Check className="h-3.5 w-3.5" />
+                    Venta concretada · Paso 2 de 2
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onToggleWsp}
+                    className="text-[11px] font-bold normal-case text-celeste-soft underline-offset-2 hover:text-[#F8FAFC] hover:underline disabled:opacity-50"
+                  >
+                    Desmarcar
+                  </button>
+                </>
+              ) : (
+                <span className="text-red-200">Falta confirmar la venta · Paso 1 de 2</span>
+              )}
+            </p>
+
+            <div className="space-y-2">
+              {needsShippingStep && (
+                <div className="rounded-lg border border-gold/40 bg-gold/10 p-2">
+                  <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wide text-gold">
+                    Elegir zona de envío
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      value=""
+                      disabled={busy}
+                      onChange={(e) => {
+                        if (e.target.value) onSetShipping?.({ zoneId: e.target.value });
+                      }}
+                      aria-label="Zona de envío"
+                      className="min-w-0 flex-1 basis-40 rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-xs font-bold text-[#F8FAFC] focus:border-gold focus:outline-none disabled:opacity-50"
+                    >
+                      <option value="">Elegir zona…</option>
+                      {(zones ?? []).map((zone) => (
+                        <option key={zone.id} value={zone.id}>
+                          {zone.name} · {formatARS(zone.price)}
+                        </option>
+                      ))}
+                    </select>
+                    <form
+                      className="flex flex-1 basis-40 items-center gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const amount = Number(manualShipping.replace(/\D/g, ""));
+                        if (manualShipping.trim() === "" || !Number.isFinite(amount)) return;
+                        onSetShipping?.({ manualFee: amount });
+                        setManualShipping("");
+                      }}
+                    >
+                      <input
+                        value={manualShipping}
+                        onChange={(e) => setManualShipping(e.target.value)}
+                        inputMode="numeric"
+                        placeholder="Otro monto ($)"
+                        aria-label="Monto de envío manual"
+                        className="min-w-0 flex-1 rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-xs text-[#F8FAFC] placeholder:text-celeste-soft/60"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busy || manualShipping.trim() === ""}
+                        className="rounded-lg border border-gold/60 px-2.5 py-1.5 text-xs font-extrabold text-gold disabled:opacity-40"
+                      >
+                        Fijar
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
+              {hasPhone && needsShippingStep && (
+                <button
+                  type="button"
+                  disabled
+                  className="flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-navy-border px-3 py-2 text-xs font-extrabold text-celeste-soft/60"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Primero definí el envío
+                </button>
+              )}
+              {hasPhone && !needsShippingStep && (
+                <a
+                  href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    if (!order.wsp_requested && !order.wsp_confirmed) onRequestSent?.();
+                  }}
+                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+                    order.wsp_requested || order.wsp_confirmed
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                      : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
+                  }`}
+                >
+                  {order.wsp_requested || order.wsp_confirmed ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <MessageCircle className="h-4 w-4" />
+                  )}
+                  1. Pedir confirmación por WSP
+                </a>
+              )}
+              {hasPhone && order.wsp_confirmed ? (
+                <a
+                  href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"
+                >
+                  <Check className="h-4 w-4" />
+                  2. Cliente confirmó · reenviar link
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy || needsShippingStep}
+                  onClick={order.wsp_confirmed ? undefined : (onConfirmSale ?? onToggleWsp)}
+                  className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
+                    order.wsp_confirmed
+                      ? "border-emerald-400/60 bg-emerald-500 text-navy-deep"
+                      : "border-red-400/50 bg-red-500/15 text-red-100 hover:bg-red-500/25"
+                  }`}
+                >
+                  <Check className="h-4 w-4" />
+                  {order.wsp_confirmed
+                    ? "2. Cliente confirmó"
+                    : hasPhone
+                      ? "2. El cliente confirmó · enviar link"
+                      : "Marcar venta confirmada"}
+                </button>
+              )}
+            </div>
+          </div>
         )}
 
-        {onAdvance && advanceLabel && (
-          <button
-            type="button"
-            disabled={busy || Boolean(advanceDisabledReason)}
-            onClick={onAdvance}
-            title={advanceDisabledReason}
-            className="min-h-[44px] flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft disabled:opacity-70"
+        {canNotifyOnTheWay && (
+          <a
+            href={buildOnTheWayWhatsappUrl(order)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOnTheWaySent(true)}
+            className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+              onTheWaySent
+                ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+                : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
+            }`}
           >
-            {advanceLabel}
-          </button>
+            {onTheWaySent ? <Check className="h-4 w-4" /> : <Truck className="h-4 w-4" />}
+            {onTheWaySent ? "Aviso enviado · reenviar" : "Avisar por WSP que salió el cadete"}
+          </a>
         )}
 
-        {onQuickAdvance && quickAdvanceLabel && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {onRevert && revertLabel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRevert}
+              title={revertLabel}
+              aria-label={revertLabel}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-navy-border bg-[#071426] px-2.5 py-2 text-xs font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC] disabled:opacity-50"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              <span>Atrás</span>
+            </button>
+          )}
+
+          {onAdvance && advanceLabel && (
+            <button
+              type="button"
+              disabled={busy || Boolean(advanceDisabledReason)}
+              onClick={onAdvance}
+              title={advanceDisabledReason}
+              className="min-h-[44px] flex-1 rounded-xl bg-gold px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-gold-hover disabled:cursor-not-allowed disabled:bg-navy-elevated disabled:text-celeste-soft disabled:opacity-70"
+            >
+              {advanceLabel}
+            </button>
+          )}
+
+          {onQuickAdvance && quickAdvanceLabel && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onQuickAdvance}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+            >
+              <Check className="h-3.5 w-3.5" />
+              {quickAdvanceLabel}
+            </button>
+          )}
+
           <button
             type="button"
-            disabled={busy}
-            onClick={onQuickAdvance}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25 disabled:opacity-50"
+            onClick={onPrint}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-celeste/45 bg-celeste/15 px-3 py-2 text-xs font-bold text-[#F8FAFC] transition hover:bg-celeste/25"
           >
-            <Check className="h-3.5 w-3.5" />
-            {quickAdvanceLabel}
+            <Printer className="h-3.5 w-3.5 text-celeste" />
+            Comanda
           </button>
+        </div>
+        {advanceDisabledReason && (
+          <p className="mt-1.5 text-[11px] font-semibold text-celeste-soft">
+            {advanceDisabledReason}.
+          </p>
         )}
-
-        <button
-          type="button"
-          onClick={onPrint}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-celeste/45 bg-celeste/15 px-3 py-2 text-xs font-bold text-[#F8FAFC] transition hover:bg-celeste/25"
-        >
-          <Printer className="h-3.5 w-3.5 text-celeste" />
-          Comanda
-        </button>
-      </div>
-      {advanceDisabledReason && (
-        <p className="mt-1.5 text-[11px] font-semibold text-celeste-soft">
-          {advanceDisabledReason}.
-        </p>
+        </div>
       )}
     </article>
   );
