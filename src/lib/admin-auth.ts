@@ -107,7 +107,7 @@ export function clearSessionCookie(response: NextResponse): NextResponse {
 }
 
 /** Defensa extra contra CSRF: en pedidos que modifican datos, el Origin debe ser el propio sitio. */
-function isSameOrigin(request: Request): boolean {
+export function isSameOrigin(request: Request): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
   const origin = request.headers.get("origin");

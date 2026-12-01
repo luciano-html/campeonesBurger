@@ -158,7 +158,35 @@ export function getClientIp(request: Request): string {
 }
 
 /** Mensaje seguro para devolver al cliente: nunca filtra detalles internos. */
+type SystemErrorReporter = (detail: string, where: string) => void;
+let systemErrorReporter: SystemErrorReporter | null = null;
+
+/** Lo registra el repositorio: los errores inesperados quedan como reporte automático en el panel. */
+export function setSystemErrorReporter(fn: SystemErrorReporter | null): void {
+  systemErrorReporter = fn;
+}
+
+/** `true` si el error es una falla del sistema (base de datos o bug), no un mensaje para el usuario. */
+function systemErrorDetail(error: unknown): string | null {
+  if (error instanceof SyntaxError) return null; // JSON mal formado del cliente
+  const detail = (error as { systemDetail?: unknown } | null)?.systemDetail;
+  if (typeof detail === "string") return detail;
+  if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError) {
+    return `${error.name}: ${error.message}`;
+  }
+  if (!(error instanceof Error)) return String(error);
+  return null;
+}
+
 export function publicErrorMessage(error: unknown, fallback: string): string {
+  const detail = systemErrorDetail(error);
+  if (detail && systemErrorReporter) {
+    try {
+      systemErrorReporter(detail, fallback);
+    } catch {
+      // nunca romper la respuesta
+    }
+  }
   if (error instanceof SyntaxError) return "Solicitud inválida.";
   if (error instanceof Error && !(error instanceof TypeError) && !(error instanceof RangeError)) {
     return error.message || fallback;

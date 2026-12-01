@@ -6,7 +6,19 @@ import {
   DEFAULT_DELIVERY_ZONES,
   mergeRemovedIntoComment,
 } from "@/lib/burger-modules";
-import { hasValidImageSignature, sanitizeText, validateSafeImageInput } from "@/lib/security";
+import {
+  hasValidImageSignature,
+  sanitizeText,
+  setSystemErrorReporter,
+  validateSafeImageInput,
+} from "@/lib/security";
+import {
+  ERROR_REPORT_RETENTION_DAYS,
+  isReportKind,
+  MAX_REPORT_DESCRIPTION,
+  MAX_SCREENSHOT_BYTES,
+  sanitizeReportPath,
+} from "@/lib/error-reports";
 import { buildItemsSummaryFromOrders, calculateSuppliesSummary } from "@/lib/supplies";
 import { createSupabaseServerClient, isSupabaseConfigured } from "@/lib/supabase-client";
 import {
@@ -27,6 +39,12 @@ import type {
   CategoryPricingMode,
   ComboComponentItem,
   DeliveryZone,
+  ErrorReport,
+  ErrorReportContext,
+  ErrorReportKind,
+  ErrorReportOrigin,
+  ErrorReportStatus,
+  ErrorReportUrgency,
   FulfillmentType,
   Order,
   OrderItem,
@@ -46,6 +64,8 @@ interface LocalDbSchema {
   orders: Order[];
   cash_closures: CashClosure[];
   lastOrderNumber: number;
+  error_reports?: ErrorReport[];
+  lastReportNumber?: number;
   updatedAt: string;
 }
 
@@ -59,7 +79,10 @@ const UPLOADS_DIR = path.join(process.cwd(), "public", "images", "uploads");
 /** Registra el detalle del error de la base y devuelve uno genérico (no se filtran detalles internos al cliente). */
 function dbError(error: { message?: string; code?: string } | null | undefined): Error {
   console.error("[db]", error?.code ?? "", error?.message ?? "");
-  return new Error("No se pudo completar la operación en la base de datos. Probá de nuevo.");
+  const err = new Error("No se pudo completar la operación en la base de datos. Probá de nuevo.");
+  // Marca para el reporte automático de errores (ver `recordSystemError`).
+  (err as Error & { systemDetail?: string }).systemDetail = `[db ${error?.code ?? "?"}] ${error?.message ?? ""}`;
+  return err;
 }
 
 let writeQueue: Promise<unknown> = Promise.resolve();
@@ -198,6 +221,8 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       cash_closures: Array.isArray(parsed.cash_closures) ? parsed.cash_closures : [],
       lastOrderNumber: parsed.lastOrderNumber || 100,
+      error_reports: Array.isArray(parsed.error_reports) ? parsed.error_reports : [],
+      lastReportNumber: parsed.lastReportNumber || 0,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
     if (changed) {
@@ -2104,5 +2129,345 @@ export async function anonymizeOldCustomerData(
     });
     if (orders > 0 || closures > 0) await writeLocalDb(db);
     return { orders, closures };
+  });
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reportes de problemas
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** La tabla `error_reports` todavía no existe (falta correr `supabase/schema.sql`). */
+export class ErrorReportsUnavailableError extends Error {
+  constructor() {
+    super("Falta ejecutar el schema.sql actualizado en Supabase (tabla error_reports).");
+  }
+}
+
+const REPORT_LIST_COLUMNS =
+  "id, number, created_at, origin, kind, urgency, description, order_code, context, has_screenshot, fingerprint, status, note, resolved_at";
+
+function isMissingReportsTable(error: { message?: string; code?: string } | null | undefined) {
+  const msg = error?.message?.toLowerCase() ?? "";
+  return (
+    error?.code === "42P01" ||
+    error?.code === "PGRST205" ||
+    (msg.includes("error_reports") && (msg.includes("does not exist") || msg.includes("schema cache")))
+  );
+}
+
+function reportCode(number: number): string {
+  return `R-${number}`;
+}
+
+function rowToReport(row: Record<string, unknown>, withScreenshot = false): ErrorReport {
+  const number = Number(row.number) || 0;
+  const screenshot = typeof row.screenshot === "string" ? row.screenshot : null;
+  return {
+    id: String(row.id),
+    number,
+    code: reportCode(number),
+    created_at: String(row.created_at),
+    origin: (row.origin as ErrorReportOrigin) ?? "panel",
+    kind: (row.kind as ErrorReportKind) ?? "bug",
+    urgency: row.urgency === "high" ? "high" : "low",
+    description: String(row.description ?? ""),
+    order_code: (row.order_code as string | null) ?? null,
+    context: (row.context as ErrorReportContext) ?? {},
+    has_screenshot: typeof row.has_screenshot === "boolean" ? row.has_screenshot : Boolean(screenshot),
+    ...(withScreenshot ? { screenshot } : {}),
+    fingerprint: (row.fingerprint as string | null) ?? null,
+    status: row.status === "resolved" ? "resolved" : "open",
+    note: (row.note as string | null) ?? null,
+    resolved_at: (row.resolved_at as string | null) ?? null,
+  };
+}
+
+function sanitizeReportContext(raw: unknown): ErrorReportContext {
+  const ctx = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const errors = Array.isArray(ctx.recent_errors)
+    ? ctx.recent_errors.map((e) => sanitizeText(e, 300)).filter(Boolean).slice(0, 5)
+    : [];
+  const clean: ErrorReportContext = {
+    section: sanitizeText(ctx.section, 60) || undefined,
+    path: sanitizeReportPath(ctx.path) || undefined,
+    user_agent: sanitizeText(ctx.user_agent, 300) || undefined,
+    viewport: sanitizeText(ctx.viewport, 20) || undefined,
+    recent_errors: errors.length ? errors : undefined,
+    route: sanitizeText(ctx.route, 120) || undefined,
+    app_version: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || "local",
+  };
+  return Object.fromEntries(
+    Object.entries(clean).filter(([, v]) => v !== undefined)
+  ) as ErrorReportContext;
+}
+
+/** Valida la captura: data URL PNG/JPG/WebP con firma de bytes real y tamaño acotado. */
+function sanitizeScreenshot(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (typeof raw !== "string") throw new Error("La captura no es una imagen válida.");
+  const match = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(raw.trim());
+  if (!match) throw new Error("La captura no es una imagen válida.");
+  const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+  const buffer = Buffer.from(match[2], "base64");
+  if (buffer.length > MAX_SCREENSHOT_BYTES) {
+    throw new Error("La captura es demasiado grande.");
+  }
+  if (!hasValidImageSignature(buffer, ext)) {
+    throw new Error("La captura no es una imagen PNG, JPG o WebP válida.");
+  }
+  return raw.trim();
+}
+
+export interface CreateErrorReportInput {
+  origin: ErrorReportOrigin;
+  kind: unknown;
+  urgency?: unknown;
+  description: unknown;
+  order_code?: unknown;
+  context?: unknown;
+  screenshot?: unknown;
+  fingerprint?: string | null;
+}
+
+export async function createErrorReport(input: CreateErrorReportInput): Promise<ErrorReport> {
+  const kind: ErrorReportKind = isReportKind(input.kind) ? input.kind : "bug";
+  if (!isReportKind(input.kind)) throw new Error("Tipo de reporte inválido.");
+  const description = sanitizeText(input.description, MAX_REPORT_DESCRIPTION);
+  if (description.length < 3) throw new Error("Contá brevemente qué pasó.");
+  const urgency: ErrorReportUrgency = input.urgency === "high" ? "high" : "low";
+  const orderCodeRaw = sanitizeText(input.order_code, 20).toUpperCase().replace(/^#/, "");
+  const order_code = /^CB-?\d{1,9}$/.test(orderCodeRaw)
+    ? orderCodeRaw.replace(/^CB-?/, "CB-")
+    : /^\d{1,9}$/.test(orderCodeRaw)
+      ? `CB-${orderCodeRaw}`
+      : null;
+  const context = sanitizeReportContext(input.context);
+  const screenshot = sanitizeScreenshot(input.screenshot);
+  const now = new Date().toISOString();
+  const base = {
+    created_at: now,
+    origin: input.origin,
+    kind,
+    urgency,
+    description,
+    order_code,
+    context,
+    screenshot,
+    fingerprint: input.fingerprint ?? null,
+    status: "open" as ErrorReportStatus,
+    note: null,
+    resolved_at: null,
+  };
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("error_reports")
+        .insert(base)
+        .select(REPORT_LIST_COLUMNS)
+        .single();
+      if (!error && data) return rowToReport(data as Record<string, unknown>);
+      if (isMissingReportsTable(error)) throw new ErrorReportsUnavailableError();
+      throw dbError(error);
+    }
+  }
+
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    db.lastReportNumber = (db.lastReportNumber || 0) + 1;
+    const report = {
+      ...base,
+      id: crypto.randomUUID(),
+      number: db.lastReportNumber,
+      code: reportCode(db.lastReportNumber),
+      has_screenshot: Boolean(screenshot),
+    } as ErrorReport;
+    db.error_reports = [report, ...(db.error_reports ?? [])];
+    await writeLocalDb(db);
+    return rowToReport(report as unknown as Record<string, unknown>);
+  });
+}
+
+export async function listErrorReports(limit = 100): Promise<ErrorReport[]> {
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("error_reports")
+        .select(REPORT_LIST_COLUMNS)
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      if (!error && data) return (data as Record<string, unknown>[]).map((r) => rowToReport(r));
+      if (isMissingReportsTable(error)) throw new ErrorReportsUnavailableError();
+      throw dbError(error);
+    }
+  }
+  const db = await readLocalDb();
+  return (db.error_reports ?? [])
+    .slice(0, limit)
+    .map((r) => rowToReport(r as unknown as Record<string, unknown>));
+}
+
+function parseReportNumber(code: string): number | null {
+  const m = /^R-?(\d{1,12})$/i.exec(code.trim());
+  return m ? Number(m[1]) : null;
+}
+
+export async function getErrorReport(code: string): Promise<ErrorReport | null> {
+  const number = parseReportNumber(code);
+  if (number === null) return null;
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("error_reports")
+        .select(`${REPORT_LIST_COLUMNS}, screenshot`)
+        .eq("number", number)
+        .maybeSingle();
+      if (error) {
+        if (isMissingReportsTable(error)) throw new ErrorReportsUnavailableError();
+        throw dbError(error);
+      }
+      return data ? rowToReport(data as Record<string, unknown>, true) : null;
+    }
+  }
+  const db = await readLocalDb();
+  const found = (db.error_reports ?? []).find((r) => r.number === number);
+  return found ? rowToReport(found as unknown as Record<string, unknown>, true) : null;
+}
+
+export async function updateErrorReport(
+  code: string,
+  patch: { status?: unknown; note?: unknown }
+): Promise<ErrorReport | null> {
+  const number = parseReportNumber(code);
+  if (number === null) return null;
+  const clean: Record<string, unknown> = {};
+  if (patch.status === "open" || patch.status === "resolved") {
+    clean.status = patch.status;
+    clean.resolved_at = patch.status === "resolved" ? new Date().toISOString() : null;
+  }
+  if (patch.note !== undefined) clean.note = sanitizeText(patch.note, 500) || null;
+  if (Object.keys(clean).length === 0) throw new Error("Sin cambios válidos.");
+
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from("error_reports")
+        .update(clean)
+        .eq("number", number)
+        .select(REPORT_LIST_COLUMNS)
+        .maybeSingle();
+      if (error) {
+        if (isMissingReportsTable(error)) throw new ErrorReportsUnavailableError();
+        throw dbError(error);
+      }
+      return data ? rowToReport(data as Record<string, unknown>) : null;
+    }
+  }
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const found = (db.error_reports ?? []).find((r) => r.number === number);
+    if (!found) return null;
+    Object.assign(found, clean);
+    await writeLocalDb(db);
+    return rowToReport(found as unknown as Record<string, unknown>);
+  });
+}
+
+/** Errores repetidos del servidor se agrupan: 1 reporte por tipo de error cada 30 minutos. */
+const SYSTEM_ERROR_DEDUPE_MS = 30 * 60 * 1000;
+const recentSystemErrors = new Map<string, number>();
+
+export async function recordSystemError(detail: string, where: string): Promise<boolean> {
+  try {
+    const message = detail.replace(/\s+/g, " ").trim().slice(0, 400) || "Error desconocido";
+    const fingerprint = crypto
+      .createHash("sha256")
+      .update(`${where}|${message.replace(/\d+/g, "#")}`)
+      .digest("hex")
+      .slice(0, 16);
+    const now = Date.now();
+    const last = recentSystemErrors.get(fingerprint);
+    if (last && now - last < SYSTEM_ERROR_DEDUPE_MS) return false;
+    recentSystemErrors.set(fingerprint, now);
+    if (recentSystemErrors.size > 200) recentSystemErrors.clear();
+
+    const since = new Date(now - SYSTEM_ERROR_DEDUPE_MS).toISOString();
+    if (isSupabaseConfigured()) {
+      const supabase = createSupabaseServerClient();
+      if (supabase) {
+        const { data } = await supabase
+          .from("error_reports")
+          .select("id")
+          .eq("fingerprint", fingerprint)
+          .gte("created_at", since)
+          .limit(1);
+        if (data && data.length > 0) return false;
+      }
+    } else {
+      const db = await readLocalDb();
+      if ((db.error_reports ?? []).some((r) => r.fingerprint === fingerprint && r.created_at >= since)) {
+        return false;
+      }
+    }
+    await createErrorReport({
+      origin: "sistema",
+      kind: "system",
+      urgency: "low",
+      description: message,
+      context: { route: where.slice(0, 120) },
+      fingerprint,
+    });
+    return true;
+  } catch {
+    // Nunca romper la respuesta original por no poder registrar el error.
+    return false;
+  }
+}
+
+setSystemErrorReporter((detail, where) => {
+  void recordSystemError(detail, where);
+});
+
+/** Borra reportes resueltos hace más de 90 días y cualquier reporte de más de 180 días. */
+export async function purgeOldErrorReports(
+  days: number = ERROR_REPORT_RETENTION_DAYS,
+  now: number = Date.now()
+): Promise<number> {
+  const resolvedCutoff = new Date(now - days * 86_400_000).toISOString();
+  const hardCutoff = new Date(now - days * 2 * 86_400_000).toISOString();
+  if (isSupabaseConfigured()) {
+    const supabase = createSupabaseServerClient();
+    if (supabase) {
+      const a = await supabase
+        .from("error_reports")
+        .delete()
+        .eq("status", "resolved")
+        .lt("resolved_at", resolvedCutoff)
+        .select("id");
+      if (a.error) {
+        if (isMissingReportsTable(a.error)) return 0;
+        throw dbError(a.error);
+      }
+      const b = await supabase.from("error_reports").delete().lt("created_at", hardCutoff).select("id");
+      if (b.error) throw dbError(b.error);
+      return (a.data?.length ?? 0) + (b.data?.length ?? 0);
+    }
+  }
+  return enqueueWrite(async () => {
+    const db = await readLocalDb();
+    const before = db.error_reports?.length ?? 0;
+    db.error_reports = (db.error_reports ?? []).filter(
+      (r) =>
+        r.created_at >= hardCutoff &&
+        !(r.status === "resolved" && r.resolved_at && r.resolved_at < resolvedCutoff)
+    );
+    const removed = before - db.error_reports.length;
+    if (removed > 0) await writeLocalDb(db);
+    return removed;
   });
 }

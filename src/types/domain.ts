@@ -197,3 +197,44 @@ export interface AppStateSnapshot {
   cash_closures: CashClosure[];
   updatedAt: string;
 }
+
+/** Reportes de problemas (panel, pantalla de PIN, tienda o errores automáticos del servidor). */
+export type ErrorReportOrigin = "panel" | "pin" | "tienda" | "sistema";
+export type ErrorReportKind = "bug" | "order" | "suggestion" | "system";
+export type ErrorReportUrgency = "low" | "high";
+export type ErrorReportStatus = "open" | "resolved";
+
+export interface ErrorReportContext {
+  /** Sección del panel o pantalla donde pasó. */
+  section?: string;
+  /** Ruta sin datos sensibles (el link de seguimiento se recorta). */
+  path?: string;
+  user_agent?: string;
+  viewport?: string;
+  /** Commit desplegado (Vercel). */
+  app_version?: string;
+  /** Últimos errores técnicos que registró esa pantalla. */
+  recent_errors?: string[];
+  /** Solo errores automáticos: ruta de la API. */
+  route?: string;
+}
+
+export interface ErrorReport {
+  id: string;
+  number: number;
+  code: string;
+  created_at: string;
+  origin: ErrorReportOrigin;
+  kind: ErrorReportKind;
+  urgency: ErrorReportUrgency;
+  description: string;
+  order_code: string | null;
+  context: ErrorReportContext;
+  has_screenshot: boolean;
+  /** Solo en el detalle (`GET /api/error-reports/[code]`): data URL de la captura. */
+  screenshot?: string | null;
+  fingerprint?: string | null;
+  status: ErrorReportStatus;
+  note: string | null;
+  resolved_at: string | null;
+}

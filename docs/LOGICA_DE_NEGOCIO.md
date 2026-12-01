@@ -24,7 +24,7 @@
 12. [Cierre de caja e insumos](#12-cierre-de-caja-e-insumos)
 13. [Configuración del local](#13-configuración-del-local)
 14. [Seguridad y acceso](#14-seguridad-y-acceso)
-15. [Privacidad y retención de datos](#15-privacidad-y-retención-de-datos)
+15. [Privacidad y retención de datos](#15-privacidad-y-retención-de-datos) (incluye 15.1 Reporte de problemas)
 16. [Persistencia y sincronización](#16-persistencia-y-sincronización)
 17. [Invariantes garantizadas por tests](#17-invariantes-garantizadas-por-tests)
 18. [Decisiones de diseño y su porqué](#18-decisiones-de-diseño-y-su-porqué)
@@ -507,6 +507,25 @@ Todo texto se sanea con largo máximo (`sanitizeText`). Las cantidades se acotan
 - **Se conservan:** ítems, importes, medios de pago, fechas y códigos (contabilidad).
 - Si se cambia el plazo, hay que actualizar también el texto de `/privacidad` y del checkout.
 
+### 15.1. Reporte de problemas
+
+Canal para que empleados y clientes avisen fallas, con el contexto técnico listo para arreglarlas.
+
+| Desde | Cómo | Origen guardado | Captura | Aviso por WhatsApp a |
+|---|---|---|---|---|
+| Panel (con sesión) | Botón "Reportar problema" en la cabecera o bandera en la tarjeta del pedido | `panel` | Sí (opcional) | Desarrollador |
+| Pantalla de PIN | "¿No podés entrar? Reportar un problema" | `pin` | No | Desarrollador |
+| Tienda | "¿Algo no funciona? Avisanos" al pie | `tienda` | No | WhatsApp del local |
+| Servidor | Automático ante fallas de sistema | `sistema` | — | (solo queda en el panel) |
+
+- **Datos del reporte:** tipo (Algo no funciona, Pedido con problema, Sugerencia o Error automático), descripción, pedido opcional, urgencia ("Puedo seguir trabajando" / "Me frena la atención") y contexto automático: sección, ruta sin datos sensibles, dispositivo, versión desplegada y los últimos errores técnicos del navegador.
+- **Flujo:** se guarda con código `R-<n>` y después aparece el botón para mandar el resumen por WhatsApp (el envío lo confirma la persona). Si la base no está lista, el aviso igual sale por WhatsApp.
+- **Errores automáticos:** solo fallas del sistema (base de datos o errores de programación), nunca los mensajes de validación. Los repetidos se agrupan: uno por tipo cada 30 minutos.
+- **Pantalla de error:** si una página se rompe, aparece "Algo falló" con Reintentar y Reportar (el error técnico ya va adjunto).
+- **Seguimiento:** en Configuración → Reportes de problemas, con filtros, contexto, captura, nota y Marcar resuelto / Reabrir.
+- **Límites:** con sesión 10 por hora; sin sesión 5 por IP y 30 en total por hora.
+- **Retención:** resueltos se borran a los 90 días; cualquier reporte, a los 180 días. La captura se guarda en la base (no en el almacenamiento público de fotos).
+
 ---
 
 ## 16. Persistencia y sincronización
@@ -537,6 +556,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 - Cierre: `cash + transfer = total`, `delivery_fees_total = Σ envíos`, pedidos cancelados excluidos, insumos coherentes con los ítems.
 - Sesión: cookie httpOnly, CSRF por Origin, cambio de PIN invalida sesiones, límites por IP y global.
 - Retención: anonimiza lo viejo, conserva importes, no toca lo reciente.
+- Reportes de problemas: origen según sesión y superficie (panel con captura, PIN y tienda sin captura), destino del WhatsApp, validaciones, límite por IP, lista y detalle solo con sesión, resolver/reabrir, agrupado de errores automáticos y limpieza a 90 días.
 
 ---
 
@@ -599,6 +619,7 @@ Flujo de pedido web y POS, confirmación por WhatsApp en dos pasos, envío fijad
 | Zona horaria del cierre y de las horas | `getArgentinaDateKey` (`repository.ts`), `format.ts` |
 | Normalización de teléfonos (país y área por defecto `342`) | `normalizeArgentinePhone` en `whatsapp.ts` |
 | Bucket de imágenes y URL del proyecto | `src/data/initial-catalog.ts`, `repository.ts` (`persistProductImage`), CSP en `next.config.mjs` |
+| Contacto del desarrollador (crédito al pie y destino de los reportes de problemas) | `src/lib/developer.ts` |
 | Textos legales y contacto de privacidad, plazo de retención | `src/app/privacidad/page.tsx`, `src/lib/retention.ts`, checkout |
 | Identidad visual (colores, tipografías, emblema) | `tailwind.config`, `globals.css`, `DESIGN.md`, `CampeonesEmblem.tsx` |
 | Nombres internos de categoría (`titulares`, `refuerzos`) | Se pueden dejar como ids técnicos y cambiar solo el `name` visible |

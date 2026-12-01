@@ -1,8 +1,5 @@
 import { MessageCircle } from "lucide-react";
-
-const DEVELOPER_NAME = "Luciano Gutierrez";
-const DEVELOPER_PHONE = "3425661254";
-const DEVELOPER_WHATSAPP_URL = `https://wa.me/549${DEVELOPER_PHONE}`;
+import { DEVELOPER_NAME, DEVELOPER_PHONE, DEVELOPER_WHATSAPP_URL } from "@/lib/developer";
 
 /** Crédito del desarrollador, al pie de la tienda y del panel. */
 export function DeveloperCredit({ className = "" }: { className?: string }) {

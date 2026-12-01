@@ -1,6 +1,7 @@
 "use client";
 
 import { DeveloperCredit } from "@/components/DeveloperCredit";
+import { ReportProblemDialog } from "@/components/ReportProblemDialog";
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -33,6 +34,7 @@ interface StorefrontClientProps {
 
 export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const router = useRouter();
+  const [reportOpen, setReportOpen] = useState(false);
   const { state } = useAppState(initialState);
   const { settings, products } = state;
 
@@ -527,9 +529,25 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
             <Link href="/privacidad" className="underline hover:text-gold">
               Política de privacidad
             </Link>
+            {" · "}
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="underline hover:text-gold"
+            >
+              ¿Algo no funciona? Avisanos
+            </button>
           </p>
           <DeveloperCredit className="mt-3" />
         </footer>
+
+        <ReportProblemDialog
+          open={reportOpen}
+          onClose={() => setReportOpen(false)}
+          surface="tienda"
+          section="Tienda"
+          storeWhatsapp={settings.whatsapp_number}
+        />
       </main>
 
       {/* Barra fija inferior de carrito */}

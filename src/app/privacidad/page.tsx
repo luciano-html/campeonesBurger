@@ -41,6 +41,11 @@ export default function PrivacidadPage() {
           únicamente lo que nos exige la contabilidad (qué se vendió y por cuánto), sin tus datos
           personales. El link de seguimiento de tu pedido deja de funcionar a las 4 horas de entregado.
         </p>
+        <p>
+          Si nos avisás de un problema con la página («¿Algo no funciona? Avisanos»), guardamos lo que
+          escribiste y datos técnicos del navegador (tipo de dispositivo y errores de la página) para
+          poder arreglarlo. Ese reporte se borra a los <strong>90 días de resuelto</strong>.
+        </p>
       </section>
 
       <section className="mt-6 space-y-2">

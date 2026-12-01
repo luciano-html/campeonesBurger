@@ -1,6 +1,8 @@
 "use client";
 
 import { DeveloperCredit } from "@/components/DeveloperCredit";
+import { ReportProblemDialog } from "@/components/ReportProblemDialog";
+import { ErrorReportsPanel } from "@/components/admin/ErrorReportsPanel";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -14,7 +16,9 @@ import {
   ExternalLink,
   FolderPlus,
   Lock,
+  LifeBuoy,
   LogOut,
+  Flag,
   MapPin,
   MessageCircle,
   Pencil,
@@ -132,6 +136,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [pinError, setPinError] = useState(false);
   const [pinLocked, setPinLocked] = useState(false);
 
+  const [reportDialog, setReportDialog] = useState<{ open: boolean; orderCode?: string }>({
+    open: false,
+  });
   const [activeTab, setActiveTab] = useState<"orders" | "menu" | "earnings" | "settings">(
     "orders"
   );
@@ -891,7 +898,21 @@ export function AdminClient({ initialState }: AdminClientProps) {
             Volver a la tienda del cliente
           </Link>
         </form>
+        <button
+          type="button"
+          onClick={() => setReportDialog({ open: true })}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-celeste-soft underline-offset-2 hover:text-[#F8FAFC] hover:underline"
+        >
+          <LifeBuoy className="h-3.5 w-3.5" />
+          ¿No podés entrar? Reportar un problema
+        </button>
         <DeveloperCredit className="text-center" />
+        <ReportProblemDialog
+          open={reportDialog.open}
+          onClose={() => setReportDialog({ open: false })}
+          surface="panel"
+          section="Pantalla de PIN"
+        />
       </main>
     );
   }
@@ -957,6 +978,17 @@ export function AdminClient({ initialState }: AdminClientProps) {
               className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#0E213B] p-2 text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
             >
               <RefreshCw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReportDialog({ open: true })}
+              aria-label="Reportar un problema"
+              title="Reportar un problema"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-navy-border bg-[#0E213B] p-2 text-xs font-bold text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
+            >
+              <LifeBuoy className="h-4 w-4" />
+              <span className="hidden md:inline">Reportar problema</span>
             </button>
 
             <button
@@ -1169,6 +1201,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                           order.wsp_confirmed ? undefined : "Primero confirmá la venta con el cliente"
                         }
                         onEdit={() => setEditingOrder(order)}
+                        onReport={() => setReportDialog({ open: true, orderCode: order.code })}
                         onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
@@ -1232,6 +1265,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                           order.fulfillment_type === "pickup" ? "Ya entregado" : undefined
                         }
                         onEdit={() => setEditingOrder(order)}
+                        onReport={() => setReportDialog({ open: true, orderCode: order.code })}
                         onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
@@ -1271,6 +1305,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         onAdvance={() => handleOrderStatus(order.code, "completed")}
                         advanceLabel="Marcar Entregado"
                         onEdit={() => setEditingOrder(order)}
+                        onReport={() => setReportDialog({ open: true, orderCode: order.code })}
                         onDelete={() => setDeletingOrder(order)}
                         onPrint={() => setTicketOrder(order)}
                       />
@@ -1338,6 +1373,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                             onAdvance={() => handleOrderStatus(order.code, "completed")}
                             advanceLabel="Marcar Entregado"
                             onEdit={() => setEditingOrder(order)}
+                            onReport={() => setReportDialog({ open: true, orderCode: order.code })}
                             onDelete={() => setDeletingOrder(order)}
                             onPrint={() => setTicketOrder(order)}
                           />
@@ -1385,6 +1421,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                               : "Volver a En reparto"
                           }
                           onEdit={() => setEditingOrder(order)}
+                          onReport={() => setReportDialog({ open: true, orderCode: order.code })}
                           onDelete={() => setDeletingOrder(order)}
                           onPrint={() => setTicketOrder(order)}
                         />
@@ -1418,6 +1455,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
         {activeTab === "settings" && (
           <div className="mx-auto max-w-2xl space-y-5">
+            <ErrorReportsPanel onUnauthorized={handleUnauthorized} />
             {/* Gestor editable de Zonas y Valores de Envío */}
             <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center justify-between gap-2 border-b border-navy-border pb-3">
@@ -1920,6 +1958,18 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
       <ThermalTicketDialog order={ticketOrder} onClose={() => setTicketOrder(null)} />
 
+      <ReportProblemDialog
+        open={reportDialog.open}
+        onClose={() => setReportDialog({ open: false })}
+        surface="panel"
+        section={
+          { orders: "Pedidos", menu: "Carta y Precios", earnings: "Ganancias", settings: "Configuración" }[
+            activeTab
+          ]
+        }
+        defaultOrderCode={reportDialog.orderCode}
+      />
+
       <PosOrderDialog
         open={posOpen}
         onClose={() => setPosOpen(false)}
@@ -1996,6 +2046,7 @@ function OrderCard({
   onEdit,
   onDelete,
   onPrint,
+  onReport,
 }: {
   order: Order;
   /** Alias de transferencia: se agrega a los mensajes de WhatsApp si el cliente paga por transferencia. */
@@ -2018,6 +2069,7 @@ function OrderCard({
   onEdit: () => void;
   onDelete: () => void;
   onPrint: () => void;
+  onReport?: () => void;
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
   const isWspFlow = Boolean(onToggleWsp);
@@ -2134,6 +2186,17 @@ function OrderCard({
               <Pencil className="h-3 w-3 text-celeste" />
               Editar
             </button>
+            {onReport && (
+              <button
+                type="button"
+                onClick={onReport}
+                title={`Reportar un problema con el pedido ${order.code}`}
+                aria-label={`Reportar un problema con el pedido ${order.code}`}
+                className="inline-flex items-center justify-center rounded-md border border-navy-border bg-[#071426] p-1 text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
+              >
+                <Flag className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}
