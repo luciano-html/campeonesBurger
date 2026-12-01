@@ -129,6 +129,18 @@ describe("WhatsApp", () => {
     expect(msg).toContain("Envío (Norte)");
     expect(msg).toContain("/p/CB-132/");
   });
+  it("reenviar link: solo el seguimiento, sin desglose ni alias", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl(
+        { ...shipped, payment_method: "transfer" },
+        { confirmed: true, trackingOnly: true, transferAlias: "campeones.burger" }
+      )
+    );
+    expect(msg).toContain("/p/CB-132/");
+    expect(msg).not.toContain("campeones.burger");
+    expect(msg).not.toContain("Productos");
+    expect(msg).not.toContain("confirmado");
+  });
   it("retiro: sin desglose de envío", () => {
     const msg = text(
       buildCustomerWhatsappUrl({ ...base, fulfillment_type: "pickup", subtotal: 10000, delivery_fee: 0 })

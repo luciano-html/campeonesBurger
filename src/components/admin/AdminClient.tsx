@@ -2351,7 +2351,7 @@ function OrderCard({
             )}
             {hasPhone && order.wsp_confirmed ? (
               <a
-                href={buildCustomerWhatsappUrl(order, { confirmed: true, transferAlias })}
+                href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"

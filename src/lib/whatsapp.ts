@@ -164,7 +164,7 @@ export function buildCustomerWhatsappUrl(order: {
   delivery_fee?: number;
   delivery_zone_id?: string | null;
   delivery_zone_name?: string | null;
-}, options?: { confirmed?: boolean; transferAlias?: string }): string {
+}, options?: { confirmed?: boolean; transferAlias?: string; trackingOnly?: boolean }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
   const isConfirmed =
     Boolean(options?.confirmed) || Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
@@ -185,6 +185,12 @@ export function buildCustomerWhatsappUrl(order: {
   // El alias viaja SIEMPRE que se paga por transferencia, también en el mensaje de confirmado:
   // así sirve para pedidos cargados a mano (cliente que escribió solo por WhatsApp, sin usar la app).
   const confirmedMessage = `¡Tu pedido está confirmado!${breakdown}${transferNote} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
+
+  // Reenvío del link: solo el seguimiento, sin repetir el detalle ni el pedido de transferencia.
+  if (options?.trackingOnly) {
+    const trackingMessage = `Hola ${order.customer_name}! Para ver el estado de tu pedido *#${order.code}* entrá acá: ${buildTrackingUrl(order)}`;
+    return `https://wa.me/${phone}?text=${encodeURIComponent(trackingMessage)}`;
+  }
 
   const message = isConfirmed
     ? confirmedMessage
