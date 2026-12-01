@@ -1,5 +1,6 @@
 "use client";
 
+import { DeveloperCredit } from "@/components/DeveloperCredit";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -833,7 +834,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   if (!unlocked) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#071426] px-4 text-[#F8FAFC]">
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#071426] px-4 text-[#F8FAFC]">
         <form
           onSubmit={handleUnlock}
           className="w-full max-w-sm rounded-2xl border border-navy-border bg-[#0E213B] p-6 shadow-2xl"
@@ -890,6 +891,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
             Volver a la tienda del cliente
           </Link>
         </form>
+        <DeveloperCredit className="text-center" />
       </main>
     );
   }
@@ -1910,6 +1912,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
             </section>
           </div>
         )}
+
+        <footer className="mt-10 border-t border-navy-border pt-4 text-center">
+          <DeveloperCredit />
+        </footer>
       </main>
 
       <ThermalTicketDialog order={ticketOrder} onClose={() => setTicketOrder(null)} />

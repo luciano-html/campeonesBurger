@@ -1,5 +1,6 @@
 "use client";
 
+import { DeveloperCredit } from "@/components/DeveloperCredit";
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -527,6 +528,7 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
               Política de privacidad
             </Link>
           </p>
+          <DeveloperCredit className="mt-3" />
         </footer>
       </main>
 
