@@ -106,7 +106,7 @@ describe("política de privacidad", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const React = await import("react");
     const html = renderToStaticMarkup(React.createElement(mod.default));
-    expect(html).toContain("3425661254");
+    expect(html).toContain("3424365236");
     expect(html).toContain("30 días");
     expect(html).toContain("25.326");
   });

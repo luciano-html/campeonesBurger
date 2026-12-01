@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Qué datos personales pedimos, para qué los usamos y por cuánto tiempo los guardamos.",
 };
 
-const CONTACT_WHATSAPP = "3425661254";
+const CONTACT_WHATSAPP = "3424365236";
 
 export default function PrivacidadPage() {
   return (
