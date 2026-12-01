@@ -331,6 +331,13 @@ El cierre separa `cash_amount` y `transfer_amount` según `payment_method`. Siem
 
 Todo por links `https://wa.me/<número>?text=<texto url-encoded>`. Sin API de WhatsApp Business: el empleado aprieta "enviar" en su propio WhatsApp.
 
+**Entrega en el panel (`src/lib/wsp-send.ts`).** Las plantillas siguen generando el link `wa.me`; el panel lo descompone (`parseWhatsappUrl`: teléfono + texto) y lo entrega según un modo que se guarda **por dispositivo** (`localStorage`, botón «WSP» del encabezado):
+- **App de escritorio (por defecto):** abre `whatsapp://send?phone=…&text=…` desde la misma pestaña. Es un esquema de la app, así que no pasa por la página intermedia de WhatsApp ni abre pestañas (el link `https://api.whatsapp.com/send` siempre abre una, aunque la app esté instalada). La primera vez el navegador pregunta si abrir WhatsApp. Como no se puede saber si la app está instalada, si la ventana no pierde el foco en 3 s aparece un aviso con «Copiar mensaje», «Copiar número» y «Abrir en WhatsApp Web».
+- **Copiar mensaje:** copia el texto y avisa en qué chat pegarlo (nombre y últimos 4 dígitos).
+- **WhatsApp Web:** `web.whatsapp.com/send` siempre en la misma pestaña (nombre fijo), sin apilar ventanas.
+
+Abrir el chat no confirma el envío (como antes): el estado se marca al tocar el botón. La tienda y el seguimiento del cliente usan `wa.me` normal (el cliente suele estar en el celular). Ver §19 para el pendiente de validar con WhatsApp Business de escritorio.
+
 ### 9.1. Cliente → local: mensaje prearmado (`buildWhatsappMessage`)
 
 Se genera al crear el pedido y se guarda en `order.whatsapp_message`. Estructura:
@@ -594,6 +601,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 - Sin multi-sucursal ni multi-moneda. Una sola fila de configuración.
 - Sin captcha en el checkout (mitigado con límites por IP y por teléfono).
 - `PATCH` de estado no valida transiciones en el servidor (lo hace la UI).
+- Los mensajes de WhatsApp los envía siempre una persona (no hay API): se asume que la app `whatsapp://` abre WhatsApp de escritorio; con WhatsApp Business de escritorio hay que probarlo en cada local (el modo copiar o web lo cubre).
 - Ver `FUERA_DEL_MVP.md` para el alcance histórico del MVP.
 
 ---

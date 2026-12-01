@@ -65,6 +65,8 @@ import {
   getOrderTotalPatties,
 } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl, buildOnTheWayWhatsappUrl } from "@/lib/whatsapp";
+import { sendWsp, wspClick } from "@/lib/wsp-send";
+import { WspFeedbackToast, WspModeMenu } from "@/components/admin/WspSendControls";
 import type {
   AppStateSnapshot,
   CategoryConfig,
@@ -363,13 +365,9 @@ export function AdminClient({ initialState }: AdminClientProps) {
   };
 
   const handleConfirmSaleAndSendLink = (order: Order) => {
-    // Se abre WhatsApp primero (dentro del toque del usuario) para que el navegador no bloquee la ventana.
+    // Se manda primero (dentro del toque del usuario) para que el navegador no bloquee la apertura.
     if (order.customer_phone.trim()) {
-      window.open(
-        buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true }),
-        "_blank",
-        "noopener,noreferrer"
-      );
+      sendWsp(buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true }), order.customer_name);
     }
     void handleToggleWspConfirmed(order.code, true);
   };
@@ -960,6 +958,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
               />
               {settings.is_open ? "Local Abierto" : "Local Cerrado"}
             </button>
+
+            <WspModeMenu />
 
             <button
               type="button"
@@ -1961,6 +1961,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
       <ThermalTicketDialog order={ticketOrder} onClose={() => setTicketOrder(null)} />
 
+      <WspFeedbackToast />
+
       <ReportProblemDialog
         open={reportDialog.open}
         onClose={() => setReportDialog({ open: false })}
@@ -2166,7 +2168,10 @@ function OrderCard({
             href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => onRequestSent?.()}
+            onClick={(e) => {
+              wspClick(e, buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias }), order.customer_name);
+              onRequestSent?.();
+            }}
             className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 px-3 py-2 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/15"
           >
             <MessageCircle className="h-4 w-4" />
@@ -2324,6 +2329,7 @@ function OrderCard({
                   href={buildCustomerWhatsappUrl(order, { transferAlias })}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => wspClick(e, buildCustomerWhatsappUrl(order, { transferAlias }), order.customer_name)}
                   title={`Abrir WhatsApp con ${order.customer_name}`}
                   aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
                   className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
@@ -2537,7 +2543,8 @@ function OrderCard({
                   href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => {
+                  onClick={(e) => {
+                    wspClick(e, buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias }), order.customer_name);
                     if (!order.wsp_requested && !order.wsp_confirmed) onRequestSent?.();
                   }}
                   className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
@@ -2559,6 +2566,9 @@ function OrderCard({
                   href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) =>
+                    wspClick(e, buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true }), order.customer_name)
+                  }
                   className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-500 px-3 py-2 text-xs font-extrabold text-navy-deep transition hover:bg-emerald-400"
                 >
                   <Check className="h-4 w-4" />
@@ -2592,7 +2602,10 @@ function OrderCard({
             href={buildOnTheWayWhatsappUrl(order)}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => setOnTheWaySent(true)}
+            onClick={(e) => {
+              wspClick(e, buildOnTheWayWhatsappUrl(order), order.customer_name);
+              setOnTheWaySent(true);
+            }}
             className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
               onTheWaySent
                 ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"

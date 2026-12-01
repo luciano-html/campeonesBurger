@@ -19,6 +19,7 @@ import { formatComboSummary } from "@/lib/combos";
 import { formatARS, formatTimeAR } from "@/lib/format";
 import { calculateSuppliesSummary, mergeSuppliesSummaries } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
+import { wspClick } from "@/lib/wsp-send";
 import type {
   CashClosure,
   CashClosureOrderDetail,
@@ -414,6 +415,7 @@ export function EarningsPanel({
                                           href={buildCustomerWhatsappUrl(fullOrder)}
                                           target="_blank"
                                           rel="noopener noreferrer"
+                                          onClick={(e) => wspClick(e, buildCustomerWhatsappUrl(fullOrder), fullOrder.customer_name)}
                                           className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
                                         >
                                           <MessageCircle className="h-3 w-3" />

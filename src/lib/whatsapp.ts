@@ -121,6 +121,33 @@ export function buildWhatsappUrl(whatsappNumber: string, message: string): strin
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+/**
+ * Separa un link `wa.me` armado por este módulo en teléfono (solo dígitos) y texto ya decodificado.
+ * Así el panel reutiliza las mismas plantillas para cualquier forma de envío (app, web o copiar).
+ */
+export function parseWhatsappUrl(url: string): { phone: string; text: string } {
+  const match = /^https:\/\/wa\.me\/(\d*)\?text=([\s\S]*)$/.exec(url);
+  if (!match) return { phone: "", text: "" };
+  let text = match[2];
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    /* texto mal codificado: se deja tal cual */
+  }
+  return { phone: match[1], text };
+}
+
+/** Abre el chat directo en WhatsApp de escritorio (sin la página intermedia de api.whatsapp.com). */
+export function buildDesktopWhatsappUrl(phone: string, text: string): string {
+  return `whatsapp://send?phone=${phone.replace(/\D/g, "")}&text=${encodeURIComponent(text)}`;
+}
+
+/** Abre el chat directo en WhatsApp Web (sin la página intermedia). */
+export function buildWebWhatsappUrl(phone: string, text: string): string {
+  const query = text ? `&text=${encodeURIComponent(text)}` : "";
+  return `https://web.whatsapp.com/send?phone=${phone.replace(/\D/g, "")}${query}`;
+}
+
 export function normalizeArgentinePhone(rawPhone: string): string {
   let digits = rawPhone.replace(/\D/g, "");
   if (!digits) return "";
