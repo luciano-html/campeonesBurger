@@ -146,6 +146,32 @@ export function normalizeArgentinePhone(rawPhone: string): string {
 }
 
 /**
+ * Aviso de "salió el cadete" (pedidos delivery en reparto). Si paga en efectivo, le recuerda
+ * cuánto tener listo (y el vuelto si avisó con cuánto paga).
+ */
+export function buildOnTheWayWhatsappUrl(order: {
+  code: string;
+  customer_name: string;
+  customer_phone: string;
+  total: number;
+  payment_method?: PaymentMethod;
+  cash_tendered?: number | null;
+}): string {
+  const phone = normalizeArgentinePhone(order.customer_phone);
+  const firstName = order.customer_name.trim().split(/\s+/)[0] || order.customer_name;
+  let cashNote = "";
+  if (order.payment_method === "cash") {
+    const change =
+      order.cash_tendered && order.cash_tendered > order.total
+        ? ` (te llevamos vuelto de ${formatARS(order.cash_tendered - order.total)})`
+        : "";
+    cashNote = ` Tené a mano *${formatARS(order.total)}* en efectivo${change}.`;
+  }
+  const message = `¡Hola ${firstName}! Tu pedido *#${order.code}* ya salió y el cadete va en camino.${cashNote} ¡Que lo disfrutes! 🍔`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+/**
  * Mensaje del local al cliente. Antes de confirmar la venta (`wsp_confirmed`) solo pide
  * confirmación; recién con el pedido confirmado se manda el link de seguimiento.
  */

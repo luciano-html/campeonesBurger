@@ -55,7 +55,7 @@ import {
   calculateSuppliesSummary,
   getOrderTotalPatties,
 } from "@/lib/supplies";
-import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
+import { buildCustomerWhatsappUrl, buildOnTheWayWhatsappUrl } from "@/lib/whatsapp";
 import type {
   AppStateSnapshot,
   CategoryConfig,
@@ -2016,6 +2016,10 @@ function OrderCard({
   const hasPhone = Boolean(order.customer_phone.trim());
   const isWspFlow = Boolean(onToggleWsp);
   const [manualShipping, setManualShipping] = useState("");
+  // Aviso "salió el cadete": solo marca visual en esta pantalla (no se guarda).
+  const [onTheWaySent, setOnTheWaySent] = useState(false);
+  const canNotifyOnTheWay =
+    hasPhone && order.status === "delivering" && order.fulfillment_type === "delivery";
   // Delivery sin envío fijado (pedido web "a confirmar"): hay que elegir zona o monto antes de pedir confirmación.
   const shippingPending =
     order.fulfillment_type === "delivery" && !order.delivery_zone_id && !(order.delivery_fee > 0);
@@ -2349,6 +2353,23 @@ function OrderCard({
             )}
           </div>
         </div>
+      )}
+
+      {canNotifyOnTheWay && (
+        <a
+          href={buildOnTheWayWhatsappUrl(order)}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setOnTheWaySent(true)}
+          className={`mt-3 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition ${
+            onTheWaySent
+              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30"
+              : "border-emerald-400/60 bg-transparent text-emerald-200 hover:bg-emerald-500/15"
+          }`}
+        >
+          {onTheWaySent ? <Check className="h-4 w-4" /> : <Truck className="h-4 w-4" />}
+          {onTheWaySent ? "Aviso enviado · reenviar" : "Avisar por WSP que salió el cadete"}
+        </a>
       )}
 
       <div className="mt-3 flex flex-wrap gap-2">

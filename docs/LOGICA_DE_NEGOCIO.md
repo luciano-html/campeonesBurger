@@ -368,7 +368,13 @@ Lo usa el botón "WSP" de los pedidos POS: esos clientes nunca recibieron el men
 
 Lo mandan el botón 2 y su reenvío. Solo el link: el desglose y el pedido de transferencia ya fueron en el paso 1.
 
-### 9.5. Normalización de teléfonos (`normalizeArgentinePhone`)
+### 9.5. Local → cliente: salió el cadete (`buildOnTheWayWhatsappUrl`)
+
+> ¡Hola {nombre}! Tu pedido *#CB-131* ya salió y el cadete va en camino. {Tené a mano *$total* en efectivo (te llevamos vuelto de $X).} ¡Que lo disfrutes!
+
+Desde la tarjeta en "En reparto". La frase de efectivo solo aparece si paga en efectivo, y el vuelto solo si el cliente indicó con cuánto paga. Con transferencia no menciona el pago.
+
+### 9.6. Normalización de teléfonos (`normalizeArgentinePhone`)
 
 Lleva cualquier formato al internacional móvil `549 + área + número`. Quita el `0` y el `15`, y completa el área por defecto (`342`) si el número tiene 7 dígitos. **Es específica de Argentina y de un código de área:** hay que adaptarla en otro país o ciudad (§20).
 
@@ -393,7 +399,7 @@ Textos de estado para el cliente: "Recibimos tu pedido" (pendiente sin confirmar
 
 1. **Pendiente WSP/Mostrador** (`pending_wsp`): orden **FIFO** por `created_at`, numerado `#1…#N` (posición en la cola). Cada tarjeta muestra la espera en minutos y, en los web, el bloque de confirmación (§6.5).
 2. **En preparación** (`preparing`): muestra el total de insumo principal en cocina ("X med. en plancha", `getOrderTotalPatties`).
-3. **En reparto** (`delivering`): solo delivery.
+3. **En reparto** (`delivering`): solo delivery. Con teléfono, botón **"Avisar por WSP que salió el cadete"** (§9.5). Al tocarlo queda en verde, solo como marca visual (no se guarda).
 4. **Entregado**, dividida en dos bloques: arriba **"Por entregar en local"** (`ready_pickup`) y abajo **"Entregados"** (`completed` sin `closure_id`). **Solo estos últimos entran en el cierre de caja.**
 
 Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, retroceder y, en algunos casos, un atajo (pickup en preparación → "Ya entregado").
@@ -524,6 +530,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 - El servidor ignora los precios que manda el cliente.
 - Un delivery web nace con envío 0 y sin zona. Fijar una zona o un monto manual (incluso 0) recalcula el total. Una zona inexistente o un monto negativo o no numérico se rechazan.
 - Editar un pedido sin elegir zona no le asigna la primera zona.
+- Aviso de salió el cadete: en efectivo recuerda el total y el vuelto; con transferencia no habla del pago.
 - Mensaje 1: sin link. Con transferencia: total + alias + comprobante. Con efectivo: sin alias. Confirmado completo (mostrador): link (y alias si es transferencia). Confirmado corto (botón 2 web y reenvío): solo link.
 - Seguimiento: con llave 200, sin llave o con llave mala 404, vencido 410 sin datos.
 - La carta pública no expone pedidos, cierres ni el PIN.

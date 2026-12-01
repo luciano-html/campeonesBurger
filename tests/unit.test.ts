@@ -4,7 +4,7 @@ import { getDeliveryFromPrice } from "@/lib/delivery";
 import { createSessionToken, pinVersionOf, verifySessionToken } from "@/lib/admin-auth";
 import { hashPin, matchesTrackingToken, sanitizeText, verifyPin } from "@/lib/security";
 import { buildTrackingUrl, isTrackingExpired, TRACKING_LINK_TTL_MS } from "@/lib/site";
-import { buildCustomerWhatsappUrl, normalizeArgentinePhone } from "@/lib/whatsapp";
+import { buildCustomerWhatsappUrl, buildOnTheWayWhatsappUrl, normalizeArgentinePhone } from "@/lib/whatsapp";
 
 describe("envío 'desde'", () => {
   it("usa el precio mínimo de las zonas", () => {
@@ -141,6 +141,19 @@ describe("WhatsApp", () => {
     expect(msg).not.toContain("Productos");
     expect(msg).toContain("confirmado");
     expect(msg).not.toContain("Transferí");
+  });
+  it("aviso de salió el cadete: en efectivo recuerda el total y el vuelto", () => {
+    const cash = text(
+      buildOnTheWayWhatsappUrl({ ...shipped, payment_method: "cash", cash_tendered: 15000 })
+    );
+    expect(cash).toContain("#CB-132");
+    expect(cash).toContain("cadete");
+    expect(cash).toContain("disfrutes");
+    expect(cash).toContain(formatARS(12500));
+    expect(cash).toContain(formatARS(2500));
+    const transfer = text(buildOnTheWayWhatsappUrl({ ...shipped, payment_method: "transfer" }));
+    expect(transfer).toContain("disfrutes");
+    expect(transfer).not.toContain("efectivo");
   });
   it("retiro: sin desglose de envío", () => {
     const msg = text(

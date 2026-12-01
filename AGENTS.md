@@ -166,6 +166,7 @@ src/
     - Si `fulfillment_type === "pickup"` (Retiro / Local) -> **JAMÁS pasa por `En reparto`**. Muestra `Por entregar` (`ready_pickup`, arriba en Columna 4) y atajo en 1 clic `Ya entregado` (`completed`).
 - **Columna 3 — `En reparto` (`delivering`):**
   - **Exclusiva para órdenes `delivery`**.
+  - Si el pedido tiene teléfono, la tarjeta muestra **`Avisar por WSP que salió el cadete`** (`buildOnTheWayWhatsappUrl` en `src/lib/whatsapp.ts`): «¡Hola {nombre}! Tu pedido #CB-X ya salió y el cadete va en camino. ¡Que lo disfrutes!»; si paga en efectivo agrega «Tené a mano $total en efectivo (te llevamos vuelto de $X)». Al tocarlo queda en verde («Aviso enviado · reenviar»), solo en esa pantalla: no se guarda en la base.
 - **Columna 4 — `Entregado` (dividida en 2 bloques):**
   1. **Bloque superior — `Por entregar en local` (`ready_pickup`, o `delivering` legado con `pickup`):** bolsas de local/retiro que ya salieron de cocina pero esperan retiro/cobro en mostrador. Botón `Marcar Entregado` -> `completed`, y `Atrás` -> `preparing`.
   2. **Bloque inferior — `Entregados` (`completed` sin `closure_id`):** pedidos efectivamente entregados. **Son los únicos que contabiliza y archiva el botón `Cerrar caja`**. `Atrás` devuelve a `ready_pickup` si es `pickup`, o a `delivering` si es `delivery`.
