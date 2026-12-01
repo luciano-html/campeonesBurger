@@ -24,7 +24,6 @@ import {
   Pencil,
   Plus,
   Printer,
-  RefreshCw,
   Search,
   Settings,
   SlidersHorizontal,
@@ -969,15 +968,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
                 <BellOff className="h-4 w-4 text-celeste-soft" />
               )}
               <span className="hidden sm:inline">{soundEnabled ? "Sonido ON" : "Silencio"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void refresh()}
-              aria-label="Actualizar ahora"
-              className="inline-flex items-center justify-center rounded-xl border border-navy-border bg-[#0E213B] p-2 text-celeste-soft hover:border-celeste hover:text-[#F8FAFC]"
-            >
-              <RefreshCw className="h-4 w-4" />
             </button>
 
             <button
