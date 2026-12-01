@@ -70,7 +70,7 @@ export function EditOrderDialog({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>("delivery");
-  const [selectedZoneId, setSelectedZoneId] = useState<string>(zones[0]?.id ?? "centro");
+  const [selectedZoneId, setSelectedZoneId] = useState<string>("");
   const [address, setAddress] = useState("");
   const [addressNotes, setAddressNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
@@ -103,9 +103,10 @@ export function EditOrderDialog({
           zones.find(
             (z) => z.name.toLowerCase() === order.delivery_zone_name?.toLowerCase()
           )) ||
-        zones.find((z) => z.price === order.delivery_fee) ||
-        zones[0];
-      setSelectedZoneId(matchedZone?.id ?? "centro");
+        (order.delivery_fee > 0 && zones.find((z) => z.price === order.delivery_fee)) ||
+        null;
+      // Sin zona fijada (pedido web "a confirmar") no se preselecciona ninguna: el envío queda como está.
+      setSelectedZoneId(matchedZone ? matchedZone.id : "");
       setAddress(order.address ?? "");
       setAddressNotes(order.address_notes ?? "");
       setPaymentMethod(order.payment_method);
@@ -166,7 +167,7 @@ export function EditOrderDialog({
   }, [products, categoryFilter, query]);
 
   const selectedZone = useMemo(
-    () => zones.find((z) => z.id === selectedZoneId) ?? zones[0] ?? null,
+    () => zones.find((z) => z.id === selectedZoneId) ?? null,
     [zones, selectedZoneId]
   );
 
@@ -237,7 +238,9 @@ export function EditOrderDialog({
 
   const subtotal = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const deliveryFee =
-    fulfillmentType === "delivery" ? selectedZone?.price ?? settings.delivery_fee : 0;
+    fulfillmentType === "delivery"
+      ? selectedZone?.price ?? (order?.fulfillment_type === "delivery" ? order.delivery_fee : 0)
+      : 0;
   const total = subtotal + deliveryFee;
   const parsedCash = Number(cashTendered.replace(/\D/g, "")) || 0;
   const changeAmount = parsedCash > total ? parsedCash - total : 0;
@@ -541,7 +544,7 @@ export function EditOrderDialog({
                       }`}
                     >
                       <Truck className="h-3.5 w-3.5 text-celeste" />
-                      Delivery (+{formatARS(selectedZone?.price ?? settings.delivery_fee)})
+                      Delivery ({deliveryFee > 0 ? `+${formatARS(deliveryFee)}` : "envío a confirmar"})
                     </button>
                   </div>
 

@@ -742,9 +742,19 @@ export async function getOrderByCode(code: string): Promise<Order | null> {
   return state.orders.find((o) => o.code.toUpperCase() === cleanCode) ?? null;
 }
 
+export interface OrderFieldsPatch {
+  status?: OrderStatus;
+  wsp_confirmed?: boolean;
+  wsp_requested?: boolean;
+  delivery_zone_id?: string | null;
+  delivery_zone_name?: string | null;
+  delivery_fee?: number;
+  total?: number;
+}
+
 export async function updateOrderFields(
   code: string,
-  patch: { status?: OrderStatus; wsp_confirmed?: boolean; wsp_requested?: boolean }
+  patch: OrderFieldsPatch
 ): Promise<Order | null> {
   const cleanCode = code.toUpperCase().replace(/^#/, "");
   const now = new Date().toISOString();
@@ -795,6 +805,12 @@ export async function updateOrderFields(
     }
     if (typeof patch.wsp_requested === "boolean") {
       order.wsp_requested = patch.wsp_requested;
+    }
+    if (patch.delivery_fee !== undefined) {
+      order.delivery_fee = patch.delivery_fee;
+      order.delivery_zone_id = patch.delivery_zone_id ?? null;
+      order.delivery_zone_name = patch.delivery_zone_name ?? null;
+      if (patch.total !== undefined) order.total = patch.total;
     }
     order.updated_at = now;
     await writeLocalDb(db);
@@ -944,15 +960,19 @@ export async function updateOrderFull(
         ? matchedZone.price
         : existingOrder?.fulfillment_type === "delivery"
           ? existingOrder.delivery_fee
-          : zones[0]?.price ?? settings.delivery_fee
+          : 0
       : 0;
   const deliveryZoneId =
     fulfillmentType === "delivery"
-      ? matchedZone?.id ?? existingOrder?.delivery_zone_id ?? zones[0]?.id ?? null
+      ? matchedZone?.id ??
+        (existingOrder?.fulfillment_type === "delivery" ? existingOrder.delivery_zone_id : null) ??
+        null
       : null;
   const deliveryZoneName =
     fulfillmentType === "delivery"
-      ? matchedZone?.name ?? existingOrder?.delivery_zone_name ?? zones[0]?.name ?? null
+      ? matchedZone?.name ??
+        (existingOrder?.fulfillment_type === "delivery" ? existingOrder.delivery_zone_name : null) ??
+        null
       : null;
   const total = subtotal + deliveryFee;
 

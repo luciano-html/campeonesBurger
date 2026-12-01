@@ -1,3 +1,4 @@
+import { formatARS } from "@/lib/format";
 import { describe, expect, it } from "vitest";
 import { getDeliveryFromPrice } from "@/lib/delivery";
 import { createSessionToken, pinVersionOf, verifySessionToken } from "@/lib/admin-auth";
@@ -91,23 +92,48 @@ describe("WhatsApp", () => {
     status: "pending_wsp" as const,
   };
   const text = (url: string) => decodeURIComponent(url.split("?text=")[1]);
-  it("mensaje 1 pide confirmación y no trae el link", () => {
-    const msg = text(buildCustomerWhatsappUrl({ ...base, fulfillment_type: "delivery" }));
+  const shipped = {
+    ...base,
+    fulfillment_type: "delivery" as const,
+    subtotal: 10000,
+    delivery_fee: 2500,
+    delivery_zone_id: "norte",
+    delivery_zone_name: "Norte",
+    total: 12500,
+  };
+  it("mensaje 1 pide confirmación, trae el desglose con envío y no trae el link", () => {
+    const msg = text(buildCustomerWhatsappUrl(shipped));
     expect(msg).toContain("CB-132");
-    expect(msg).toContain("costo del envío");
+    expect(msg).toContain("Productos");
+    expect(msg).toContain("Envío (Norte)");
+    expect(msg).toContain("Total");
+    expect(msg).not.toContain("aparte");
+    expect(msg).not.toContain("si corresponde");
     expect(msg).not.toContain("/p/");
   });
-  it("transferencia: el pedido de confirmación incluye el alias y el total", () => {
+  it("transferencia: pide transferir el TOTAL con envío al alias y mandar comprobante", () => {
     const msg = text(
       buildCustomerWhatsappUrl(
-        { ...base, payment_method: "transfer", fulfillment_type: "pickup" },
+        { ...shipped, payment_method: "transfer" },
         { transferAlias: "campeones.burger" }
       )
     );
+    expect(msg).toContain("Transferí");
     expect(msg).toContain("campeones.burger");
-    expect(msg).toContain("transferencia");
+    expect(msg).toContain(formatARS(12500));
     expect(msg).toContain("comprobante");
     expect(msg).not.toContain("/p/");
+  });
+  it("mensaje confirmado con envío: desglose + link de seguimiento", () => {
+    const msg = text(buildCustomerWhatsappUrl(shipped, { confirmed: true }));
+    expect(msg).toContain("Envío (Norte)");
+    expect(msg).toContain("/p/CB-132/");
+  });
+  it("retiro: sin desglose de envío", () => {
+    const msg = text(
+      buildCustomerWhatsappUrl({ ...base, fulfillment_type: "pickup", subtotal: 10000, delivery_fee: 0 })
+    );
+    expect(msg).not.toContain("Envío");
   });
   it("efectivo: no menciona alias", () => {
     const msg = text(

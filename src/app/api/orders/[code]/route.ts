@@ -10,7 +10,7 @@ import {
   updateOrderFields,
   updateOrderFull,
 } from "@/lib/repository";
-import type { UpdateOrderFullInput } from "@/lib/repository";
+import type { OrderFieldsPatch, UpdateOrderFullInput } from "@/lib/repository";
 import type { OrderStatus } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +80,8 @@ export async function PATCH(
       status?: OrderStatus;
       wsp_confirmed?: boolean;
       wsp_requested?: boolean;
+      delivery_zone_id?: string | null;
+      delivery_fee?: number;
     };
     const valid: OrderStatus[] = [
       "pending_wsp",
@@ -89,7 +91,7 @@ export async function PATCH(
       "completed",
       "cancelled",
     ];
-    const patch: { status?: OrderStatus; wsp_confirmed?: boolean; wsp_requested?: boolean } = {};
+    const patch: OrderFieldsPatch = {};
     if (body.status !== undefined) {
       if (!valid.includes(body.status)) {
         return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
@@ -102,10 +104,45 @@ export async function PATCH(
     if (typeof body.wsp_requested === "boolean") {
       patch.wsp_requested = body.wsp_requested;
     }
+    // Envío: lo fija el empleado (zona de la lista o monto manual) ANTES de pedir confirmación.
+    const wantsShipping =
+      typeof body.delivery_zone_id === "string" || body.delivery_fee !== undefined;
+    if (wantsShipping) {
+      const current = await getOrderByCode(code);
+      if (!current) {
+        return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+      }
+      if (current.fulfillment_type !== "delivery") {
+        return NextResponse.json({ error: "El pedido no es delivery" }, { status: 400 });
+      }
+      let fee = 0;
+      let zoneId: string;
+      let zoneName: string | null = null;
+      if (body.delivery_zone_id && body.delivery_zone_id !== "manual") {
+        const state = await getAppState({ includePrivate: false });
+        const zone = state.settings.delivery_zones.find((z) => z.id === body.delivery_zone_id);
+        if (!zone) return NextResponse.json({ error: "Zona inválida" }, { status: 400 });
+        fee = zone.price;
+        zoneId = zone.id;
+        zoneName = zone.name;
+      } else {
+        const manual = Math.round(Number(body.delivery_fee));
+        if (!Number.isFinite(manual) || manual < 0 || manual > 100000) {
+          return NextResponse.json({ error: "Monto de envío inválido" }, { status: 400 });
+        }
+        fee = manual;
+        zoneId = "manual";
+      }
+      patch.delivery_fee = fee;
+      patch.delivery_zone_id = zoneId;
+      patch.delivery_zone_name = zoneName;
+      patch.total = current.subtotal + fee;
+    }
     if (
       patch.status === undefined &&
       patch.wsp_confirmed === undefined &&
-      patch.wsp_requested === undefined
+      patch.wsp_requested === undefined &&
+      patch.delivery_fee === undefined
     ) {
       return NextResponse.json({ error: "Sin cambios válidos" }, { status: 400 });
     }

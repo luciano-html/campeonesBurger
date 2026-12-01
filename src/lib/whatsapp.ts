@@ -160,23 +160,35 @@ export function buildCustomerWhatsappUrl(order: {
   payment_method?: PaymentMethod;
   source?: "web" | "pos";
   wsp_confirmed?: boolean;
+  subtotal?: number;
+  delivery_fee?: number;
+  delivery_zone_id?: string | null;
+  delivery_zone_name?: string | null;
 }, options?: { confirmed?: boolean; transferAlias?: string }): string {
   const phone = normalizeArgentinePhone(order.customer_phone);
   const isConfirmed =
     Boolean(options?.confirmed) || Boolean(order.wsp_confirmed) || order.status !== "pending_wsp";
   const alias = options?.transferAlias?.trim();
   const isTransfer = order.payment_method === "transfer" && Boolean(alias);
+  const isDelivery = order.fulfillment_type === "delivery";
+  // Con envío ya definido el total incluye el envío: se muestra el desglose para que el cliente sepa qué paga.
+  const shippingSet =
+    isDelivery && (Boolean(order.delivery_zone_id) || (order.delivery_fee ?? 0) > 0);
+  const breakdown =
+    shippingSet && typeof order.subtotal === "number"
+      ? ` Productos ${formatARS(order.subtotal)} + Envío${order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""} ${formatARS(order.delivery_fee ?? 0)} = Total *${formatARS(order.total)}*.`
+      : "";
   const transferNote = isTransfer
-    ? ` Pagás por transferencia al alias *${alias}* por ${formatARS(order.total)} (el costo del envío, si corresponde, te lo confirmamos aparte). Mandanos el comprobante por acá.`
+    ? ` Transferí *${formatARS(order.total)}* al alias *${alias}* y mandanos el comprobante por acá.`
     : "";
 
   // El alias viaja SIEMPRE que se paga por transferencia, también en el mensaje de confirmado:
   // así sirve para pedidos cargados a mano (cliente que escribió solo por WhatsApp, sin usar la app).
-  const confirmedMessage = `¡Tu pedido está confirmado!${transferNote} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
+  const confirmedMessage = `¡Tu pedido está confirmado!${breakdown}${transferNote} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
 
   const message = isConfirmed
     ? confirmedMessage
-    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}* (${formatARS(order.total)}). Recibimos tu pedido en la web${order.fulfillment_type === "delivery" ? " (el costo del envío te lo pasamos por acá)" : ""}, ¿lo confirmamos?${transferNote}`;
+    : `Hola ${order.customer_name}! Te escribimos de *Campeones Burger* por tu pedido *#${order.code}*. Recibimos tu pedido${breakdown || ` (${formatARS(order.total)})`}, ¿lo confirmamos?${transferNote}`;
 
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }

@@ -408,9 +408,9 @@ export function CheckoutDialog({
                 <p className="flex items-start gap-1.5 rounded-lg border border-navy-border bg-navy-deep/70 px-3 py-2 text-xs text-celeste-soft">
                   <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
                   <span>
-                    Envío desde{" "}
-                    <strong className="text-gold tabular-nums">{formatARS(deliveryFromPrice)}</strong>.
-                    El precio final según tu zona te lo confirmamos por WhatsApp.
+                    El envío se suma al total (desde{" "}
+                    <strong className="text-gold tabular-nums">{formatARS(deliveryFromPrice)}</strong>
+                    ). Te confirmamos el monto exacto por WhatsApp antes de que pagues.
                   </span>
                 </p>
               ) : (

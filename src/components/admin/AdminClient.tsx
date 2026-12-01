@@ -370,6 +370,31 @@ export function AdminClient({ initialState }: AdminClientProps) {
     void handleToggleWspConfirmed(order.code, true);
   };
 
+  const handleSetShipping = async (
+    code: string,
+    shipping: { zoneId: string } | { manualFee: number }
+  ) => {
+    setBusyOrderCode(code);
+    try {
+      const res = await fetch(`/api/orders/${code}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          "zoneId" in shipping
+            ? { delivery_zone_id: shipping.zoneId }
+            : { delivery_zone_id: "manual", delivery_fee: shipping.manualFee }
+        ),
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (res.ok) await refresh();
+    } finally {
+      setBusyOrderCode(null);
+    }
+  };
+
   const handleMarkWspRequested = async (code: string) => {
     try {
       const res = await fetch(`/api/orders/${code}`, {
@@ -1143,6 +1168,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         }
                         onConfirmSale={() => handleConfirmSaleAndSendLink(order)}
                         onRequestSent={() => void handleMarkWspRequested(order.code)}
+                        zones={settings.delivery_zones}
+                        onSetShipping={(shipping) => void handleSetShipping(order.code, shipping)}
                         onAdvance={() => handleOrderStatus(order.code, "preparing")}
                         advanceLabel="Confirmar a cocina"
                         advanceDisabledReason={
@@ -1982,6 +2009,8 @@ function OrderCard({
   onToggleWsp,
   onConfirmSale,
   onRequestSent,
+  zones,
+  onSetShipping,
   advanceDisabledReason,
   onRevert,
   revertLabel,
@@ -2001,6 +2030,9 @@ function OrderCard({
   onToggleWsp?: () => void;
   onConfirmSale?: () => void;
   onRequestSent?: () => void;
+  /** Zonas de envío del local: el empleado fija el envío antes de pedir la confirmación. */
+  zones?: DeliveryZone[];
+  onSetShipping?: (shipping: { zoneId: string } | { manualFee: number }) => void;
   advanceDisabledReason?: string;
   onRevert?: () => void;
   revertLabel?: string;
@@ -2014,6 +2046,11 @@ function OrderCard({
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
   const isWspFlow = Boolean(onToggleWsp);
+  const [manualShipping, setManualShipping] = useState("");
+  // Delivery sin envío fijado (pedido web "a confirmar"): hay que elegir zona o monto antes de pedir confirmación.
+  const shippingPending =
+    order.fulfillment_type === "delivery" && !order.delivery_zone_id && !(order.delivery_fee > 0);
+  const needsShippingStep = isWspFlow && !order.wsp_confirmed && shippingPending && Boolean(onSetShipping);
   const waitMinutes = Math.max(0, Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000));
   const waitTone =
     isWspFlow && !order.wsp_confirmed
@@ -2234,7 +2271,63 @@ function OrderCard({
           </p>
 
           <div className="space-y-2">
-            {hasPhone && (
+            {needsShippingStep && (
+              <div className="rounded-lg border border-gold/40 bg-gold/10 p-2">
+                <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wide text-gold">
+                  Elegir zona de envío
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {(zones ?? []).map((zone) => (
+                    <button
+                      key={zone.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => onSetShipping?.({ zoneId: zone.id })}
+                      className="rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-[11px] font-bold text-[#F8FAFC] transition hover:border-gold hover:text-gold disabled:opacity-50"
+                    >
+                      {zone.name} · {formatARS(zone.price)}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="mt-1.5 flex items-center gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const amount = Number(manualShipping.replace(/\D/g, ""));
+                    if (manualShipping.trim() === "" || !Number.isFinite(amount)) return;
+                    onSetShipping?.({ manualFee: amount });
+                    setManualShipping("");
+                  }}
+                >
+                  <input
+                    value={manualShipping}
+                    onChange={(e) => setManualShipping(e.target.value)}
+                    inputMode="numeric"
+                    placeholder="Otro monto ($)"
+                    aria-label="Monto de envío manual"
+                    className="min-w-0 flex-1 rounded-lg border border-navy-border bg-[#071426] px-2 py-1.5 text-[11px] text-[#F8FAFC] placeholder:text-celeste-soft/60"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || manualShipping.trim() === ""}
+                    className="rounded-lg border border-gold/60 px-2.5 py-1.5 text-[11px] font-extrabold text-gold disabled:opacity-40"
+                  >
+                    Fijar
+                  </button>
+                </form>
+              </div>
+            )}
+            {hasPhone && needsShippingStep && (
+              <button
+                type="button"
+                disabled
+                className="flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-navy-border px-3 py-2 text-xs font-extrabold text-celeste-soft/60"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Primero definí el envío
+              </button>
+            )}
+            {hasPhone && !needsShippingStep && (
               <a
                 href={buildCustomerWhatsappUrl(order, { confirmed: false, transferAlias })}
                 target="_blank"
@@ -2269,7 +2362,7 @@ function OrderCard({
             ) : (
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || needsShippingStep}
                 onClick={order.wsp_confirmed ? undefined : (onConfirmSale ?? onToggleWsp)}
                 className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition disabled:opacity-50 ${
                   order.wsp_confirmed
