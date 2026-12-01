@@ -79,11 +79,10 @@ Varios identificadores del código conservan nombres del rubro original (hamburg
 |---|---|
 | `titulares` | Categoría **principal** del sistema (fija, no se puede borrar). En la UI se llama "Hamburguesas". |
 | `refuerzos` | Otra categoría de productos principales (ej. ediciones especiales). Es configurable. |
-| `papas` | Categoría de **acompañamientos** vendibles solos o como extra con descuento. Tiene lógica especial. |
+| `papas` | Categoría de **acompañamientos** (se venden solos, a precio de lista). |
 | `combos` | Categoría de **combos/promos**: un producto con precio propio que agrupa otros productos (`combo_items`). |
 | `patties` (medallones) | Unidad del **insumo principal** que escala por variante (carne, porción de masa, piezas). |
 | Variante `simple` / `doble` / `triple` | Tamaños con distinta cantidad de insumo principal (`patties`) y precio. |
-| `combo-papas` | Id **virtual** de variante: acompañamiento agregado como extra con descuento. |
 | `bread` (pan) | Insumo base por unidad que se cuenta en el cierre (pan, masa, base). |
 | `isCheddarSlices` | Marca de un ingrediente que se **cuenta como insumo** en el cierre (fetas de queso). |
 | `trays_per_unit` (bandejas) | Envases o porciones de acompañamiento por unidad vendida. |
@@ -113,7 +112,6 @@ Contratos en `src/types/domain.ts`. Tablas en `supabase/schema.sql`: `store_sett
 | `transfer_alias` | Alias o CBU para transferencias. Va en los mensajes y en el seguimiento. |
 | `pickup_address` | Dirección de retiro. |
 | `burgers_section_title` | Título de la sección principal de la carta. |
-| `combo_papas_discount_pct` | % de descuento del acompañamiento extra (0–90, default 10). |
 | `categories: CategoryConfig[]` | Categorías dinámicas (ver §5.1). |
 | `admin_pin` | Hash scrypt del PIN. **Nunca** sale en respuestas públicas (`sanitizePublicSettings`). |
 
@@ -180,12 +178,10 @@ Contratos en `src/types/domain.ts`. Tablas en `supabase/schema.sql`: `store_sett
 - `compareAtPrice` es opcional y se muestra tachado: sirve para "precio de lanzamiento" o promos.
 - Precios en **enteros** de moneda local (sin centavos). Se formatean con `formatARS` (`Intl`, `es-AR`, `ARS`, 0 decimales).
 
-### 5.3. Acompañamiento incluido y extra con descuento
+### 5.3. Acompañamiento incluido
 
 - `doesProductIncludeFries(product)`: si `includes_fries` es booleano se usa tal cual. Si no: acompañamientos y combos no lo incluyen, y las categorías `burgers` sí.
-- **Extra con descuento (`combo-papas`):** en el detalle de un producto principal, el cliente puede sumar un acompañamiento extra con `combo_papas_discount_pct` de descuento.
-  - Precio en servidor: `round(precio_base_acompañamiento × (1 − pct/100))`. Etiqueta `Combo -10%`.
-  - **Solo vale si el carrito tiene al menos un producto que no sea acompañamiento.** Si el cliente saca el principal, el carrito convierte el extra en la variante normal a precio completo (`normalizeCartComboFries`), y el servidor aplica la misma regla (si no hay principal, la variante `combo-papas` no se acepta como descuento).
+- Los acompañamientos se venden solos, a precio de lista. **No hay acompañamiento extra con descuento** al comprar un principal (se eliminó a pedido del negocio). Para ofertas de ese tipo se usan los **combos** (§5.5).
 
 ### 5.4. Recetas modulares (ingredientes)
 
@@ -444,7 +440,7 @@ Después de guardar el cierre, se marca `closure_id` en cada pedido incluido. Lo
 
 Se calculan con la carta **viva** (si el producto sigue existiendo) y caen en la foto del ítem como respaldo:
 
-- **Insumo principal (`total_patties`):** `patties de la variante × cantidad`. En combos: `Σ (patties del componente × cantidad del componente) × cantidad del combo`. El acompañamiento extra (`combo-papas`) no suma.
+- **Insumo principal (`total_patties`):** `patties de la variante × cantidad`. En combos: `Σ (patties del componente × cantidad del componente) × cantidad del combo`.
 - **Insumo base por tipo (`breads`):** 1 por unidad con `bread` (normalizado). En combos, por componente.
 - **Insumo de receta contado (`total_cheddar_slices`):** para cada módulo con `isCheddarSlices` (o nombre que coincide): `quantity × (patties si scaleWithPatties) × unidades`. **Se resta automáticamente** si en esa línea el cliente quitó el ingrediente por chip o escribió "sin queso" / "sin cheddar" en el comentario.
 - **Envases (`total_trays`)** y **extras (`extra_supplies`)**: se calculan, pero el resumen visible del cierre muestra solo los tres primeros (decisión del dueño).
@@ -455,7 +451,7 @@ Se calculan con la carta **viva** (si el producto sigue existiendo) y caen en la
 
 ## 13. Configuración del local
 
-Editable desde el panel (`PATCH /api/settings`, requiere sesión): abierto/cerrado, zonas y precios de envío, % de descuento del acompañamiento extra, número de WhatsApp, alias, dirección de retiro, título de la sección principal, horario y mensaje de cerrado, categorías (crear, reordenar, borrar) y PIN.
+Editable desde el panel (`PATCH /api/settings`, requiere sesión): abierto/cerrado, zonas y precios de envío, número de WhatsApp, alias, dirección de retiro, título de la sección principal, horario y mensaje de cerrado, categorías (crear, reordenar, borrar) y PIN.
 
 **Cambio de PIN:** mínimo 6 caracteres, se guarda con scrypt. **Invalida todas las demás sesiones** y renueva la cookie de quien lo cambió.
 
@@ -591,7 +587,7 @@ Flujo de pedido web y POS, confirmación por WhatsApp en dos pasos, envío fijad
 | Recetas conocidas por id y presets de ingredientes | `KNOWN_BURGER_MODULES`, `PRESET_INGREDIENT_MODULES` (`burger-modules.ts`) |
 | Qué cuenta el cierre (unidad principal, base, ingrediente controlado) y sus etiquetas | `src/lib/supplies.ts`, `EarningsPanel.tsx`, comanda (`ThermalTicketDialog.tsx`) |
 | Tipos de base (`STANDARD_BREAD_OPTIONS`, `normalizeBreadName`) | `src/lib/supplies.ts` |
-| Categoría de acompañamientos (`"papas"`) y variante `combo-papas` | `repository.ts`, `supplies.ts`, `StorefrontClient.tsx`, `ProductDialog.tsx`, `CheckoutDialog.tsx` |
+| Categoría de acompañamientos (`"papas"`) | `repository.ts`, `supplies.ts`, `burger-modules.ts` (`doesProductIncludeFries`) |
 | Moneda y formato | `src/lib/format.ts` (`formatARS`) |
 | Zona horaria del cierre y de las horas | `getArgentinaDateKey` (`repository.ts`), `format.ts` |
 | Normalización de teléfonos (país y área por defecto `342`) | `normalizeArgentinePhone` en `whatsapp.ts` |
@@ -607,7 +603,7 @@ Flujo de pedido web y POS, confirmación por WhatsApp en dos pasos, envío fijad
 | Variantes (`patties`) | Simple/Doble/Triple = medallones | Chica/Grande = bollos o porciones | 10/15/30 piezas | Chico/Mediano/Grande |
 | Base (`bread`) | Tipo de pan | Tipo de masa | — (o tipo de arroz) | Tipo de leche |
 | Ingrediente controlado | Fetas de cheddar | Muzzarella (porciones) | Salmón (porciones) | Shots de café |
-| Acompañamiento extra con descuento | Papas | Fainá / bebida | Salsas extra / bebida | Medialuna |
+| Acompañamiento vendible aparte | Papas | Fainá / bebida | Salsas extra / bebida | Medialuna |
 | Combos | Burger + papas + bebida | 2 pizzas + bebida | Combinados | Desayuno |
 
 ### 20.4. Checklist al arrancar un proyecto nuevo con este repo

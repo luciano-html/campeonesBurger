@@ -11,7 +11,7 @@ Este documento concentra **todo el contexto funcional, arquitectónico, de dise�
 - **Negocio:** Campeones Burger (`@campeonesbrgr`), hamburguesería nocturna estilo *smash* con temática de la Selección Argentina en **Santo Tomé, Santa Fe** (Miércoles a Domingos de 20:30 a 23:30 hs).
 - **Producción:** Desplegado en Vercel (`https://campeonesbrg.vercel.app/`) conectado a `main` en GitHub (`luciano-html/campeonesBurger`) y a **Supabase** (Postgres + Realtime + Storage).
 - **Superficies de la aplicación:**
-  1. **Tienda del cliente (`/`):** catálogo mobile-first de conversión directa. El cliente elige combos o hamburguesas (con tamaño, quita modular de ingredientes en 1 clic, y notas; sin upsell de papas extra ni deshacer en la tienda), selecciona Delivery (el costo de envío se informa «Desde $X» y se confirma por WhatsApp; la web no asigna zona) o Retiro en local, método de pago y confirma. El pedido queda guardado en el servidor **antes** de abrir WhatsApp con el mensaje prearmado.
+  1. **Tienda del cliente (`/`):** catálogo mobile-first de conversión directa. El cliente elige combos o hamburguesas (con tamaño, quita modular de ingredientes en 1 clic, y notas; no hay papas extra con descuento ni deshacer en la tienda), selecciona Delivery (el costo de envío se informa «Desde $X» y se confirma por WhatsApp; la web no asigna zona) o Retiro en local, método de pago y confirma. El pedido queda guardado en el servidor **antes** de abrir WhatsApp con el mensaje prearmado.
   2. **Seguimiento público (`/p/[code]/[key]`):** el link lleva una llave aleatoria de 12 caracteres (los primeros 12 hex del `id` UUID, `shortTrackingKey` en `src/lib/site.ts`) y sin ella no se ve nada. El link viejo `/p/[code]?k=<id>` sigue andando. **Vence 4 horas después de entregado o cancelado** (`isTrackingExpired`, usa `updated_at`): muestra `Este link ya venció` sin datos del cliente. Con el botón `Aviso con sonido` (`useStatusChime`, Web Audio + vibración) suena cuando cambia el estado o se confirma el pedido; el navegador lo habilita recién con el primer toque en la página; vista en vivo (polling cada `2.5s`) del estado del pedido (`#CB-XXX`), desglose completo, alias copiable para transferencia y botón para reenviar/copiar el mensaje de WhatsApp.
      - **Buscador `Mi pedido` en la cabecera de la tienda (`OrderLookupDialog.tsx`):** el cliente ingresa número de pedido + **últimos 4 dígitos del teléfono** y lo lleva a `/p/[code]/[key]`; los pedidos con el seguimiento vencido responden `410`. También lista los últimos 5 pedidos hechos desde ese celular (`localStorage` `cb_recent_orders`, `src/lib/recent-orders.ts`). Los pedidos `cancelled` y los de mostrador sin teléfono no se encuentran.
   3. **Consola operativa (`/admin`):** protegida por PIN (inicial de desarrollo `2022`, mínimo 6 caracteres al cambiarlo, guardado hasheado con scrypt). Al ingresar el servidor entrega una **cookie httpOnly `cb_admin`** (firmada, 6 h, SameSite=Strict); el navegador no guarda el PIN. Incluye:
@@ -106,7 +106,7 @@ src/
     UndoBanner.tsx                        # Banner contextual inline accesible para acciones Deshacer (8s)
     store/
       StorefrontClient.tsx                # Catálogo cliente, hero de promo única, carrito flotante
-      ProductDialog.tsx                   # Modal de plato/combo: variantes, chips modulares, papas extra
+      ProductDialog.tsx                   # Modal de plato/combo: variantes, chips modulares y notas
       CheckoutDialog.tsx                  # Modal de checkout: zonas de envío, pago y redirección a WSP
       OrderTrackingClient.tsx             # Pantalla /p/[code] con barra de progreso en 4 pasos
     admin/
@@ -124,10 +124,9 @@ src/
 
 ## 5. Reglas de negocio vigentes (NO alterar sin pedido explícito)
 
-### 5.1. Papas incluidas en hamburguesas + porción extra en combo
+### 5.1. Papas incluidas en hamburguesas (sin papas extra con descuento)
 - **Todas las hamburguesas vienen con su porción de papas incluida** (`includes_fries: true` por defecto para categorías en modo `burgers`). Esto debe verse explícitamente tanto en mobile como en desktop (`Todas vienen con papas` / `Incluye papas` en `StorefrontClient.tsx`, e `Incluye porción de papas` en `ProductDialog.tsx`).
-- Dentro de `ProductDialog.tsx`, el bloque `¿Sumás otra bandeja de papas aparte?` aclara que la burger ya trae sus papas y que esta opción suma **otra bandeja extra** con descuento (`combo_papas_discount_pct`, default `10%`).
-- Las opciones de papas extra deben renderizarse en **lista de 1 columna (`grid-cols-1`) sin `truncate`**, mostrando el nombre completo del tipo de papa (`+ Papas Clásicas`, `+ Papas con Cheddar`, `+ Papas Campeones`).
+- **No existe la bandeja de papas extra con descuento al comprar una burger** (se eliminó la variante virtual `combo-papas` y el ajuste `combo_papas_discount_pct`). Las bandejas de papas se venden solas, a precio de lista, desde su categoría. La columna `combo_papas_discount_pct` puede seguir existiendo en Supabase, pero el código ya no la usa. No volver a agregar ese upsell sin pedido explícito.
 
 ### 5.2. Hamburguesas modulares (`src/lib/burger-modules.ts`)
 - Las 11 hamburguesas están reconstruidas modularmente en base a sus ingredientes reales (`ProductIngredientModule[]`):

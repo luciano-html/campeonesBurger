@@ -129,4 +129,32 @@ describe("envío fijado por el empleado", () => {
     expect(edited.delivery_zone_id ?? null).toBeNull();
     expect(edited.total).toBe(edited.subtotal);
   });
+
+  it("no existe la bandeja de papas extra con descuento (variante combo-papas rechazada)", async () => {
+    const { GET } = await import("@/app/api/state/route");
+    const state = await J<AppStateSnapshot>(await GET(req("/api/state")));
+    const burger = state.products.find((p: Product) => p.variants.some((v) => v.patties > 0))!;
+    const fries = state.products.find((p: Product) => p.category === "papas");
+    expect(fries).toBeTruthy();
+    expect(JSON.stringify(state.settings)).not.toContain("combo_papas_discount_pct");
+    const { POST } = await import("@/app/api/orders/route");
+    const res = await POST(
+      req("/api/orders", {
+        method: "POST",
+        ip: "31.0.0.3",
+        body: {
+          source: "web",
+          customer_name: "Sin Upsell",
+          customer_phone: "3425554444",
+          fulfillment_type: "pickup",
+          payment_method: "cash",
+          items: [
+            { productId: burger.id, variantId: burger.variants[0].id, quantity: 1 },
+            { productId: fries!.id, variantId: "combo-papas", quantity: 1 },
+          ],
+        },
+      })
+    );
+    expect(res.status).toBe(400);
+  });
 });

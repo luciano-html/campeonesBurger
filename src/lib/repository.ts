@@ -141,11 +141,6 @@ export function normalizeCategories(raw?: CategoryConfig[] | null): CategoryConf
 }
 
 export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
-  const rawPct = settings.combo_papas_discount_pct;
-  const comboPct =
-    typeof rawPct === "number" && Number.isFinite(rawPct)
-      ? Math.max(0, Math.min(90, Math.round(rawPct)))
-      : INITIAL_SETTINGS.combo_papas_discount_pct;
   const zones = normalizeDeliveryZones(settings.delivery_zones);
 
   return {
@@ -157,7 +152,6 @@ export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
         ? settings.delivery_fee
         : zones[0]?.price ?? 1500,
     burgers_section_title: sanitizeText(settings.burgers_section_title, 60) || "Hamburguesas",
-    combo_papas_discount_pct: comboPct,
     categories: normalizeCategories(settings.categories),
     admin_pin: "",
   };
@@ -196,10 +190,6 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       burgers_section_title:
         sanitizeText(parsed.settings?.burgers_section_title, 60) ||
         INITIAL_SETTINGS.burgers_section_title,
-      combo_papas_discount_pct:
-        typeof parsed.settings?.combo_papas_discount_pct === "number"
-          ? Math.max(0, Math.min(90, Math.round(parsed.settings.combo_papas_discount_pct)))
-          : INITIAL_SETTINGS.combo_papas_discount_pct,
       categories: normalizeCategories(parsed.settings?.categories),
     };
     const db: LocalDbSchema = {
@@ -480,11 +470,6 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     });
   };
 
-  const hasMainItem = input.items.some((req) => {
-    const prod = productsMap.get(req.productId);
-    return prod && prod.category !== "papas";
-  });
-
   const resolvedItems: OrderItem[] = [];
   for (const reqItem of input.items) {
     const product = productsMap.get(reqItem.productId);
@@ -498,27 +483,6 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       mergeRemovedIntoComment(removedIngredients, cleanManualComment),
       260
     );
-
-    if (reqItem.variantId === "combo-papas" && product.category === "papas" && hasMainItem) {
-      const pct = settings.combo_papas_discount_pct ?? 10;
-      const basePrice = product.variants[0]?.price ?? 0;
-      const comboPrice = Math.round(basePrice * (1 - pct / 100));
-      resolvedItems.push({
-        productId: product.id,
-        name: product.name,
-        category: product.category,
-        bread: null,
-        variantId: "combo-papas",
-        variantLabel: pct > 0 ? `Combo -${pct}%` : "Combo",
-        patties: 0,
-        unitPrice: comboPrice,
-        quantity: qty,
-        comment: finalComment,
-        removed_ingredients: null,
-        combo_items: null,
-      });
-      continue;
-    }
 
     const variant = product.variants.find((v) => v.id === reqItem.variantId);
     if (!variant) {
@@ -837,8 +801,7 @@ export interface UpdateOrderFullInput {
 function resolveEditedUnitPrice(
   item: OrderItem,
   productsMap: Map<string, Product>,
-  existingOrder: Order | null,
-  comboPapasPct: number
+  existingOrder: Order | null
 ): number {
   const previous = existingOrder?.items?.find(
     (line) => line.productId === item.productId && line.variantId === item.variantId
@@ -847,10 +810,6 @@ function resolveEditedUnitPrice(
 
   const product = productsMap.get(item.productId);
   if (product) {
-    if (item.variantId === "combo-papas" && product.category === "papas") {
-      const base = product.variants[0]?.price ?? 0;
-      return Math.round(base * (1 - comboPapasPct / 100));
-    }
     const variant = product.variants.find((v) => v.id === item.variantId);
     if (variant) return variant.price;
   }
@@ -935,8 +894,7 @@ export async function updateOrderFull(
       unitPrice: resolveEditedUnitPrice(
         item,
         productsMap,
-        existingOrder,
-        settings.combo_papas_discount_pct ?? 10
+        existingOrder
       ),
       quantity: Math.max(1, Math.min(30, Math.floor(Number(item.quantity) || 1))),
       comment: sanitizeText(item.comment, 260),
@@ -1311,12 +1269,6 @@ export async function updateStoreSettings(
   if (patch.burgers_section_title !== undefined) {
     cleanPatch.burgers_section_title = patch.burgers_section_title;
   }
-  if (patch.combo_papas_discount_pct !== undefined) {
-    cleanPatch.combo_papas_discount_pct = Math.max(
-      0,
-      Math.min(90, Math.round(patch.combo_papas_discount_pct))
-    );
-  }
   if (patch.categories !== undefined) {
     cleanPatch.categories = normalizeCategories(patch.categories);
   }
@@ -1342,7 +1294,6 @@ export async function updateStoreSettings(
           msg.includes("categories") ||
           msg.includes("delivery_zones") ||
           msg.includes("burgers_section_title") ||
-          msg.includes("combo_papas_discount_pct") ||
           error.code === "42703" ||
           error.code === "PGRST204"
         ) {
@@ -1374,10 +1325,6 @@ export async function updateStoreSettings(
       burgers_section_title:
         sanitizeText(patch.burgers_section_title ?? db.settings.burgers_section_title, 60) ||
         "Hamburguesas",
-      combo_papas_discount_pct:
-        patch.combo_papas_discount_pct !== undefined
-          ? Math.max(0, Math.min(90, Math.round(patch.combo_papas_discount_pct)))
-          : db.settings.combo_papas_discount_pct,
       categories: normalizeCategories(patch.categories ?? db.settings.categories),
       updated_at: now,
     };

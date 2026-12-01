@@ -194,38 +194,32 @@ export function calculateSuppliesSummary(
       }
 
       const liveVariant = liveProd?.variants.find((v) => v.id === item.variantId);
-      const isOneClickFries = item.variantId === "combo-papas";
-
-      const pattiesPerUnit = isOneClickFries
-        ? 0
-        : Math.max(0, liveVariant ? liveVariant.patties : item.patties);
+      const pattiesPerUnit = Math.max(0, liveVariant ? liveVariant.patties : item.patties);
       totalPatties += pattiesPerUnit * qty;
 
-      if (!isOneClickFries) {
-        const breadName = normalizeBreadName(
-          liveProd !== null ? liveProd.bread : item.bread
-        );
-        if (breadName) {
-          addMapCount(breadsMap, breadName, qty);
-        }
+      const breadName = normalizeBreadName(
+        liveProd !== null ? liveProd.bread : item.bread
+      );
+      if (breadName) {
+        addMapCount(breadsMap, breadName, qty);
+      }
 
-        if (!cheddarRemovedOnLine) {
-          const modules = liveProd
-            ? getEffectiveProductModules(liveProd)
-            : KNOWN_BURGER_MODULES[item.productId] ??
-              (pattiesPerUnit > 0
-                ? [
-                    {
-                      id: "cheddar",
-                      name: "Fetas de cheddar",
-                      quantity: 1,
-                      scaleWithPatties: true,
-                      isCheddarSlices: true,
-                    },
-                  ]
-                : []);
-          totalCheddarSlices += countCheddarSlicesForModules(modules, pattiesPerUnit, qty);
-        }
+      if (!cheddarRemovedOnLine) {
+        const modules = liveProd
+          ? getEffectiveProductModules(liveProd)
+          : KNOWN_BURGER_MODULES[item.productId] ??
+            (pattiesPerUnit > 0
+              ? [
+                  {
+                    id: "cheddar",
+                    name: "Fetas de cheddar",
+                    quantity: 1,
+                    scaleWithPatties: true,
+                    isCheddarSlices: true,
+                  },
+                ]
+              : []);
+        totalCheddarSlices += countCheddarSlicesForModules(modules, pattiesPerUnit, qty);
       }
 
       totalTrays += getEffectiveTraysPerUnit(liveProd, item.category) * qty;

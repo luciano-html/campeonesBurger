@@ -294,7 +294,6 @@ export function CheckoutDialog({
                     item.product,
                     settings.categories
                   );
-                  const isExtraFries = item.variant.id === "combo-papas";
 
                   return (
                     <div
@@ -306,7 +305,7 @@ export function CheckoutDialog({
                           <p className="font-bold text-[#F8FAFC]">
                             {item.product.name}{" "}
                             <span className="text-xs font-semibold text-celeste">
-                              ({isExtraFries ? `Bandeja extra · ${item.variant.label}` : item.variant.label})
+                              ({item.variant.label})
                             </span>
                           </p>
                           {itemIncludesFries && (

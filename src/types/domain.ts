@@ -76,7 +76,6 @@ export interface StoreSettings {
   transfer_alias: string;
   pickup_address: string;
   burgers_section_title: string;
-  combo_papas_discount_pct: number;
   categories: CategoryConfig[];
   schedule_label: string;
   closed_message: string;

@@ -152,9 +152,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   // Estado local del formulario de configuración
   const settingsDirtyRef = useRef(false);
-  const [comboPapasPctInput, setComboPapasPctInput] = useState(
-    String(settings.combo_papas_discount_pct ?? 10)
-  );
   const [whatsappInput, setWhatsappInput] = useState(settings.whatsapp_number);
   const [aliasInput, setAliasInput] = useState(settings.transfer_alias);
   const [pickupInput, setPickupInput] = useState(settings.pickup_address);
@@ -262,7 +259,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
   useEffect(() => {
     if (settingsDirtyRef.current) return;
-    setComboPapasPctInput(String(settings.combo_papas_discount_pct ?? 10));
     setWhatsappInput(settings.whatsapp_number);
     setAliasInput(settings.transfer_alias);
     setPickupInput(settings.pickup_address);
@@ -270,7 +266,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setScheduleInput(settings.schedule_label);
     setClosedMessageInput(settings.closed_message);
   }, [
-    settings.combo_papas_discount_pct,
     settings.whatsapp_number,
     settings.transfer_alias,
     settings.pickup_address,
@@ -586,7 +581,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
         ...(cleanZones.length > 0
           ? { delivery_zones: cleanZones, delivery_fee: cleanZones[0].price }
           : {}),
-        combo_papas_discount_pct: Math.max(0, Math.min(90, Number(comboPapasPctInput) || 0)),
         whatsapp_number: whatsappInput,
         transfer_alias: aliasInput,
         pickup_address: pickupInput,
@@ -1577,28 +1571,6 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
               <form onSubmit={handleSaveSettings} className="mt-4 space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="cfg-combo-papas"
-                      className="mb-1 block text-xs font-bold text-celeste-soft"
-                    >
-                      Descuento en bandeja de papas extra (%)
-                    </label>
-                    <input
-                      id="cfg-combo-papas"
-                      type="number"
-                      min={0}
-                      max={90}
-                      step={1}
-                      value={comboPapasPctInput}
-                      onChange={(e) => {
-                        settingsDirtyRef.current = true;
-                        setComboPapasPctInput(e.target.value);
-                      }}
-                      className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
-                    />
-                  </div>
-
                   <div>
                     <label
                       htmlFor="cfg-burgers-title"

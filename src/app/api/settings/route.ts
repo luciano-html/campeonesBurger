@@ -60,15 +60,6 @@ export async function PATCH(request: Request) {
       }
       patch.delivery_zones = zones;
     }
-    if (
-      typeof body.combo_papas_discount_pct === "number" &&
-      Number.isFinite(body.combo_papas_discount_pct)
-    ) {
-      patch.combo_papas_discount_pct = Math.max(
-        0,
-        Math.min(90, Math.round(body.combo_papas_discount_pct))
-      );
-    }
     if (typeof body.whatsapp_number === "string") {
       const digits = body.whatsapp_number.replace(/\D/g, "").slice(0, 20);
       if (digits) patch.whatsapp_number = digits;

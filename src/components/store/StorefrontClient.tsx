@@ -30,22 +30,6 @@ interface StorefrontClientProps {
   initialState: AppStateSnapshot;
 }
 
-function normalizeCartComboFries(items: CartItem[]): CartItem[] {
-  const hasMainItem = items.some((i) => i.product.category !== "papas");
-  if (hasMainItem) return items;
-
-  return items.map((item) => {
-    if (item.variant.id !== "combo-papas") return item;
-    const regularVariant = item.product.variants[0];
-    if (!regularVariant) return item;
-    return {
-      ...item,
-      key: `${item.product.id}__${regularVariant.id}____${item.comment}`,
-      variant: regularVariant,
-    };
-  });
-}
-
 export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const router = useRouter();
   const { state } = useAppState(initialState);
@@ -117,16 +101,14 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
   const handleUpdateQty = (key: string, delta: number) => {
     setCart((prev) =>
-      normalizeCartComboFries(
-        prev
-          .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
-          .filter((item) => item.quantity > 0)
-      )
+      prev
+        .map((item) => (item.key === key ? { ...item, quantity: item.quantity + delta } : item))
+        .filter((item) => item.quantity > 0)
     );
   };
 
   const handleRemoveItem = (key: string) => {
-    setCart((prev) => normalizeCartComboFries(prev.filter((item) => item.key !== key)));
+    setCart((prev) => prev.filter((item) => item.key !== key));
   };
 
   const handleOrderCreated = (order: Order) => {
