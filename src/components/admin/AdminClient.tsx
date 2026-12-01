@@ -359,10 +359,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
     // Se abre WhatsApp primero (dentro del toque del usuario) para que el navegador no bloquee la ventana.
     if (order.customer_phone.trim()) {
       window.open(
-        buildCustomerWhatsappUrl(order, {
-          confirmed: true,
-          transferAlias: settings.transfer_alias,
-        }),
+        buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true }),
         "_blank",
         "noopener,noreferrer"
       );

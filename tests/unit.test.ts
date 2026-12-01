@@ -139,7 +139,8 @@ describe("WhatsApp", () => {
     expect(msg).toContain("/p/CB-132/");
     expect(msg).not.toContain("campeones.burger");
     expect(msg).not.toContain("Productos");
-    expect(msg).not.toContain("confirmado");
+    expect(msg).toContain("confirmado");
+    expect(msg).not.toContain("Transferí");
   });
   it("retiro: sin desglose de envío", () => {
     const msg = text(

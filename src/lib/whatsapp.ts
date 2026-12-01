@@ -186,9 +186,10 @@ export function buildCustomerWhatsappUrl(order: {
   // así sirve para pedidos cargados a mano (cliente que escribió solo por WhatsApp, sin usar la app).
   const confirmedMessage = `¡Tu pedido está confirmado!${breakdown}${transferNote} Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
 
-  // Reenvío del link: solo el seguimiento, sin repetir el detalle ni el pedido de transferencia.
+  // Pedido web confirmado (botón 2 y su reenvío): solo el link. El desglose y el alias ya viajaron
+  // en el mensaje 1. Los pedidos de mostrador usan el mensaje completo (nunca recibieron el 1).
   if (options?.trackingOnly) {
-    const trackingMessage = `Hola ${order.customer_name}! Para ver el estado de tu pedido *#${order.code}* entrá acá: ${buildTrackingUrl(order)}`;
+    const trackingMessage = `¡Tu pedido *#${order.code}* está confirmado! Para ver el estado de tu pedido entrá acá: ${buildTrackingUrl(order)}`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(trackingMessage)}`;
   }
 
