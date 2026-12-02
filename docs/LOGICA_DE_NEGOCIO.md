@@ -410,7 +410,7 @@ Textos de estado para el cliente: pantalla de espera «¡Tu pedido se envió con
 
 Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, retroceder y, en algunos casos, un atajo (pickup en preparación → "Ya entregado").
 
-**Tarjetas desplegables.** Por defecto cada tarjeta está **contraída** y muestra lo mínimo para operar: posición, código, nombre, espera, tipo de entrega con zona o "Envío a confirmar", insumo principal, resumen de lo pedido, aviso de comentarios o ingredientes quitados, pago, total y **un solo botón con el próximo paso** del pedido (elegir zona, cliente confirmó y pagó · enviar seguimiento, confirmar a cocina, enviar a reparto, entregar). Tocando el resumen se despliega el detalle completo con el resto de las acciones. El navegador recuerda qué tarjetas quedaron abiertas, cada columna tiene "Expandir / Contraer" todas, y un pedido recién llegado titila unos segundos. Las zonas de envío se eligen en un desplegable de una línea.
+**Tarjetas desplegables.** Por defecto cada tarjeta está **contraída** y muestra lo mínimo para operar: posición, código, nombre, espera, tipo de entrega con zona o "Envío a confirmar", insumo principal, resumen de lo pedido, aviso de comentarios o ingredientes quitados, pago, total y **un solo botón con el próximo paso** del pedido (elegir zona, enviar seguimiento al cliente, confirmar a cocina, enviar a reparto, entregar). Tocando el resumen se despliega el detalle completo con el resto de las acciones. El navegador recuerda qué tarjetas quedaron abiertas, cada columna tiene "Expandir / Contraer" todas, y un pedido recién llegado titila unos segundos. Las zonas de envío se eligen en un desplegable de una línea.
 
 ### 11.2. Comanda térmica 80 mm (`ThermalTicketDialog`)
 
