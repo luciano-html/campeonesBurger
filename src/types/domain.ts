@@ -1,3 +1,4 @@
+import type { WeeklySchedule } from "@/lib/store-schedule";
 export type ProductCategory = string;
 
 export type CategoryPricingMode = "burgers" | "single";
@@ -69,7 +70,13 @@ export interface Product {
 
 export interface StoreSettings {
   id: number;
+  /** Switch manual. Con `auto_schedule`, vale solo mientras dure el pisado (`manual_override_until`). */
   is_open: boolean;
+  /** Si está activo, el local abre y cierra solo según `weekly_schedule`. */
+  auto_schedule: boolean;
+  weekly_schedule: WeeklySchedule;
+  /** Hasta cuándo el switch manual pisa al horario automático (ISO). */
+  manual_override_until: string | null;
   delivery_fee: number;
   delivery_zones: DeliveryZone[];
   whatsapp_number: string;

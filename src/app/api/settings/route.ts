@@ -7,6 +7,7 @@ import {
 } from "@/lib/admin-auth";
 import { updateStoreSettings } from "@/lib/repository";
 import { hashPin, MIN_PIN_LENGTH, sanitizeText, publicErrorMessage } from "@/lib/security";
+import { normalizeWeeklySchedule, validateWeeklySchedule } from "@/lib/store-schedule";
 import type { DeliveryZone, StoreSettings } from "@/types/domain";
 
 function slugifyZone(name: string): string {
@@ -32,6 +33,12 @@ export async function PATCH(request: Request) {
     const patch: Partial<Omit<StoreSettings, "id" | "updated_at">> = {};
 
     if (typeof body.is_open === "boolean") patch.is_open = body.is_open;
+    if (typeof body.auto_schedule === "boolean") patch.auto_schedule = body.auto_schedule;
+    if (body.weekly_schedule !== undefined) {
+      const scheduleError = validateWeeklySchedule(body.weekly_schedule);
+      if (scheduleError) return NextResponse.json({ error: scheduleError }, { status: 400 });
+      patch.weekly_schedule = normalizeWeeklySchedule(body.weekly_schedule);
+    }
     if (
       typeof body.delivery_fee === "number" &&
       Number.isFinite(body.delivery_fee) &&

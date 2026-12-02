@@ -104,7 +104,10 @@ Contratos en `src/types/domain.ts`. Tablas en `supabase/schema.sql`: `store_sett
 
 | Campo | Uso |
 |---|---|
-| `is_open` | Interruptor manual de abierto/cerrado. Con el local cerrado, la tienda **no acepta pedidos web** (el POS sí). No hay apertura automática por horario. |
+| `is_open` | Interruptor manual de abierto/cerrado. Con el local cerrado, la tienda **no acepta pedidos web** (el POS sí). Con el horario automático activo, vale solo mientras dura el pisado manual. |
+| `auto_schedule` | Si es `true`, el local abre y cierra solo según `weekly_schedule`. Por defecto `false`. |
+| `weekly_schedule` | 7 tramos (domingo a sábado): `{enabled, open, close}` en `HH:MM`, hora de Argentina (UTC-3). Si `close <= open` el tramo cruza la medianoche. Default: miércoles a domingo 20:30 a 23:30. |
+| `manual_override_until` | Hasta cuándo el switch manual pisa al horario (fecha ISO). Pasado ese momento vuelve solo al horario. |
 | `schedule_label`, `closed_message` | Textos que se muestran al cliente (horario y mensaje de cerrado). |
 | `delivery_zones: DeliveryZone[]` | Zonas `{id, name, price}` editables. |
 | `delivery_fee` | Legado: precio de envío único. Se sincroniza con la primera zona al guardar zonas. |
@@ -205,6 +208,7 @@ Contratos en `src/types/domain.ts`. Tablas en `supabase/schema.sql`: `store_sett
 
 - `is_available: false` oculta o deshabilita el producto en la tienda. El servidor rechaza pedidos que lo incluyan ("no está disponible en este momento").
 - Con el local cerrado (`is_open: false`), todos los botones de agregar quedan deshabilitados y se muestra `closed_message`.
+- **Apertura y cierre automáticos (`src/lib/store-schedule.ts`):** con `auto_schedule` activo el estado sale del `weekly_schedule` (se calcula al leer, sin cron; la tienda y el panel lo recalculan cada 20 s). El switch «Local Abierto/Cerrado» del panel **pisa** al horario: guarda `is_open` y `manual_override_until` = próximo cambio programado (si el estado elegido ya coincide con el horario, no hay pisado). El panel muestra «Automático · abre/cierra HH:MM» o «Manual hasta HH:MM · Volver a automático». Cambiar el horario o activarlo/desactivarlo borra el pisado. El servidor también valida el estado al crear un pedido web.
 
 ---
 
@@ -216,7 +220,7 @@ Validaciones, en orden:
 
 1. **Antispam:** máximo 12 pedidos por IP y 4 por teléfono cada 10 min (`429`).
 2. Nombre y teléfono obligatorios. Dirección obligatoria si es delivery. Entre 1 y 40 ítems.
-3. Local abierto (`is_open`). Si está cerrado: error.
+3. Local abierto (estado resuelto con `resolveStoreOpen`: switch manual, horario automático y pisado vigente). Si está cerrado: error.
 4. Por cada ítem: el producto existe y está disponible, la variante existe, la cantidad se ajusta a 1–20 y el comentario se sanea (220 caracteres, 260 con las quitas).
 5. **Precio recalculado en el servidor** desde la carta. El `unitPrice` que manda el navegador **se ignora** (hay un test que lo verifica).
 6. **Envío:** la web **no asigna zona**. Un delivery web nace con `delivery_fee = 0` y `delivery_zone_id = null`, o sea **envío a confirmar**. Aunque el navegador mande una zona, se ignora.
@@ -593,7 +597,7 @@ Vitest con base local temporal, sin tocar Supabase (`npm test`). CI corre typech
 ## 19. Limitaciones conocidas y fuera de alcance
 
 - Sin pagos online, sin cuentas de cliente, sin cupones ni programa de puntos.
-- Sin apertura o cierre automático por horario (`is_open` es manual).
+- El horario automático es un solo tramo por día (sin pausas intermedias ni feriados): para un día especial se usa el switch manual.
 - Sin cálculo automático de zona por dirección: requiere geocoding y polígonos por zona (Google Maps, Mapbox o Nominatim, cada uno con sus límites de licencia y uso). Hoy lo resuelve el empleado.
 - Sin flujo de cancelación con motivo (se borra con Deshacer).
 - Sin stock por unidades (solo disponible o no disponible).

@@ -13,6 +13,9 @@
 create table if not exists public.store_settings (
   id integer primary key default 1,
   is_open boolean not null default true,
+  auto_schedule boolean not null default false,
+  weekly_schedule jsonb,
+  manual_override_until timestamptz,
   delivery_fee integer not null default 1500,
   delivery_zones jsonb,
   whatsapp_number text not null default '5493424365236',
@@ -32,6 +35,9 @@ alter table public.store_settings add column if not exists delivery_zones jsonb;
 alter table public.store_settings add column if not exists burgers_section_title text not null default 'Hamburguesas';
 alter table public.store_settings add column if not exists combo_papas_discount_pct integer not null default 10;
 alter table public.store_settings add column if not exists categories jsonb;
+alter table public.store_settings add column if not exists auto_schedule boolean not null default false;
+alter table public.store_settings add column if not exists weekly_schedule jsonb;
+alter table public.store_settings add column if not exists manual_override_until timestamptz;
 alter table public.store_settings drop column if exists estimated_time;
 
 create table if not exists public.products (

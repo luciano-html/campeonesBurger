@@ -60,6 +60,14 @@ import {
 import { formatComboSummary, hasDistinctComboDescription } from "@/lib/combos";
 import { formatARS, formatTimeAR, minutesAgo } from "@/lib/format";
 import {
+  DAY_NAMES,
+  normalizeWeeklySchedule,
+  overrideUntilForToggle,
+  suggestScheduleLabel,
+  type WeeklySchedule,
+} from "@/lib/store-schedule";
+import { useStoreOpen } from "@/lib/use-store-open";
+import {
   buildItemsSummaryFromOrders,
   calculateSuppliesSummary,
   getOrderTotalPatties,
@@ -172,6 +180,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [burgersTitleInput, setBurgersTitleInput] = useState(settings.burgers_section_title);
   const [scheduleInput, setScheduleInput] = useState(settings.schedule_label);
   const [closedMessageInput, setClosedMessageInput] = useState(settings.closed_message);
+  const [autoScheduleInput, setAutoScheduleInput] = useState(settings.auto_schedule);
+  const [weeklyInput, setWeeklyInput] = useState<WeeklySchedule>(
+    normalizeWeeklySchedule(settings.weekly_schedule)
+  );
+  const storeOpen = useStoreOpen(settings);
   const [pinConfigInput, setPinConfigInput] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -279,7 +292,11 @@ export function AdminClient({ initialState }: AdminClientProps) {
     setBurgersTitleInput(settings.burgers_section_title);
     setScheduleInput(settings.schedule_label);
     setClosedMessageInput(settings.closed_message);
+    setAutoScheduleInput(settings.auto_schedule);
+    setWeeklyInput(normalizeWeeklySchedule(settings.weekly_schedule));
   }, [
+    settings.auto_schedule,
+    settings.weekly_schedule,
     settings.whatsapp_number,
     settings.transfer_alias,
     settings.pickup_address,
@@ -323,10 +340,14 @@ export function AdminClient({ initialState }: AdminClientProps) {
   };
 
   const handleToggleStoreOpen = async () => {
-    const nextOpen = !settings.is_open;
+    const nextOpen = !storeOpen.open;
     setState((prev) => ({
       ...prev,
-      settings: { ...prev.settings, is_open: nextOpen },
+      settings: {
+        ...prev.settings,
+        is_open: nextOpen,
+        manual_override_until: overrideUntilForToggle(prev.settings, nextOpen),
+      },
     }));
     const res = await fetch("/api/settings", {
       method: "PATCH",
@@ -334,6 +355,24 @@ export function AdminClient({ initialState }: AdminClientProps) {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ is_open: nextOpen }),
+    });
+    if (res.status === 401) {
+      handleUnauthorized();
+      return;
+    }
+    void refresh();
+  };
+
+  // Vuelve al horario automático: borra el pisado manual vigente
+  const handleBackToSchedule = async () => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, manual_override_until: null },
+    }));
+    const res = await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_schedule: true }),
     });
     if (res.status === 401) {
       handleUnauthorized();
@@ -580,6 +619,8 @@ export function AdminClient({ initialState }: AdminClientProps) {
         burgers_section_title: burgersTitleInput,
         schedule_label: scheduleInput,
         closed_message: closedMessageInput,
+        auto_schedule: autoScheduleInput,
+        weekly_schedule: weeklyInput,
         admin_pin: trimmedNewPin || undefined,
       }),
     });
@@ -929,18 +970,39 @@ export function AdminClient({ initialState }: AdminClientProps) {
               type="button"
               onClick={handleToggleStoreOpen}
               className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition ${
-                settings.is_open
+                storeOpen.open
                   ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
                   : "border-red-400/50 bg-red-500/15 text-red-200 hover:bg-red-500/25"
               }`}
             >
               <span
                 className={`h-2.5 w-2.5 rounded-full ${
-                  settings.is_open ? "bg-emerald-400" : "bg-red-400"
+                  storeOpen.open ? "bg-emerald-400" : "bg-red-400"
                 }`}
               />
-              {settings.is_open ? "Local Abierto" : "Local Cerrado"}
+              {storeOpen.open ? "Local Abierto" : "Local Cerrado"}
             </button>
+
+            {settings.auto_schedule &&
+              (storeOpen.source === "override" ? (
+                <button
+                  type="button"
+                  onClick={handleBackToSchedule}
+                  title="Volver a abrir y cerrar según el horario"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-200 transition hover:bg-amber-500/20"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Manual hasta {storeOpen.nextChangeAt ? formatTimeAR(storeOpen.nextChangeAt) : "…"} · Volver a automático
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-celeste/35 bg-celeste/10 px-3 py-2 text-xs font-bold text-celeste">
+                  <Clock className="h-3.5 w-3.5" />
+                  Automático
+                  {storeOpen.nextChangeAt
+                    ? ` · ${storeOpen.open ? "cierra" : "abre"} ${formatTimeAR(storeOpen.nextChangeAt)}`
+                    : ""}
+                </span>
+              ))}
 
             <WspModeMenu />
 
@@ -1693,6 +1755,89 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     placeholder="Ej: Miércoles a Domingos · 20:30 a 23:30 hs"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-celeste focus:outline-none"
                   />
+                </div>
+
+                <div className="rounded-xl border border-navy-border bg-[#071426] p-3.5">
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={autoScheduleInput}
+                      onChange={(e) => {
+                        settingsDirtyRef.current = true;
+                        setAutoScheduleInput(e.target.checked);
+                      }}
+                      className="mt-0.5 h-4 w-4 accent-emerald-400"
+                    />
+                    <span>
+                      <span className="block text-sm font-extrabold text-[#F8FAFC]">
+                        Abrir y cerrar el local automáticamente
+                      </span>
+                      <span className="block text-xs text-celeste-soft">
+                        La tienda se abre y se cierra sola según estos horarios (hora de Argentina). El
+                        botón &quot;Local Abierto/Cerrado&quot; del panel la pisa hasta el próximo cambio de horario.
+                      </span>
+                    </span>
+                  </label>
+
+                  <div className={`mt-3 space-y-1.5 ${autoScheduleInput ? "" : "opacity-50"}`}>
+                    {[1, 2, 3, 4, 5, 6, 0].map((dow) => {
+                      const day = weeklyInput[dow];
+                      const update = (patch: Partial<typeof day>) => {
+                        settingsDirtyRef.current = true;
+                        setWeeklyInput((prev) =>
+                          prev.map((d, i) => (i === dow ? { ...d, ...patch } : d))
+                        );
+                      };
+                      return (
+                        <div key={dow} className="flex flex-wrap items-center gap-2 text-xs">
+                          <label className="flex w-28 cursor-pointer items-center gap-2 font-bold text-[#F8FAFC]">
+                            <input
+                              type="checkbox"
+                              checked={day.enabled}
+                              onChange={(e) => update({ enabled: e.target.checked })}
+                              className="h-4 w-4 accent-emerald-400"
+                            />
+                            {DAY_NAMES[dow]}
+                          </label>
+                          {day.enabled ? (
+                            <>
+                              <input
+                                type="time"
+                                aria-label={`${DAY_NAMES[dow]} apertura`}
+                                value={day.open}
+                                onChange={(e) => update({ open: e.target.value })}
+                                className="rounded-lg border border-navy-border bg-[#0E213B] px-2 py-1 font-mono text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                              />
+                              <span className="text-celeste-soft">a</span>
+                              <input
+                                type="time"
+                                aria-label={`${DAY_NAMES[dow]} cierre`}
+                                value={day.close}
+                                onChange={(e) => update({ close: e.target.value })}
+                                className="rounded-lg border border-navy-border bg-[#0E213B] px-2 py-1 font-mono text-[#F8FAFC] focus:border-celeste focus:outline-none"
+                              />
+                              {day.close <= day.open && (
+                                <span className="text-[11px] text-celeste-soft">(cierra al día siguiente)</span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-celeste-soft">Cerrado</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      settingsDirtyRef.current = true;
+                      setScheduleInput(suggestScheduleLabel(weeklyInput));
+                    }}
+                    className="mt-3 text-xs font-bold text-celeste underline underline-offset-2 hover:text-[#F8FAFC]"
+                  >
+                    Usar estos horarios como texto de la tienda
+                  </button>
                 </div>
 
                 <div>

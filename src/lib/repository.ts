@@ -1,4 +1,9 @@
 import { promises as fs } from "node:fs";
+import {
+  normalizeWeeklySchedule,
+  overrideUntilForToggle,
+  resolveStoreOpen,
+} from "@/lib/store-schedule";
 import path from "node:path";
 import crypto from "node:crypto";
 import { DEFAULT_CATEGORIES, INITIAL_PRODUCTS, INITIAL_SETTINGS } from "@/data/initial-catalog";
@@ -176,6 +181,9 @@ export function sanitizePublicSettings(settings: StoreSettings): StoreSettings {
         : zones[0]?.price ?? 1500,
     burgers_section_title: sanitizeText(settings.burgers_section_title, 60) || "Hamburguesas",
     categories: normalizeCategories(settings.categories),
+    auto_schedule: Boolean(settings.auto_schedule),
+    weekly_schedule: normalizeWeeklySchedule(settings.weekly_schedule),
+    manual_override_until: settings.manual_override_until ?? null,
     admin_pin: "",
   };
 }
@@ -214,6 +222,7 @@ async function readLocalDb(): Promise<LocalDbSchema> {
         sanitizeText(parsed.settings?.burgers_section_title, 60) ||
         INITIAL_SETTINGS.burgers_section_title,
       categories: normalizeCategories(parsed.settings?.categories),
+      weekly_schedule: normalizeWeeklySchedule(parsed.settings?.weekly_schedule),
     };
     const db: LocalDbSchema = {
       settings: mergedSettings,
@@ -430,7 +439,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const settings = state.settings;
   const isPos = input.source === "pos";
 
-  if (!isPos && !settings.is_open) {
+  if (!isPos && !resolveStoreOpen(settings).open) {
     throw new Error("El local está cerrado en este momento. No se reciben pedidos.");
   }
 
@@ -1279,7 +1288,34 @@ export async function updateStoreSettings(
   const now = new Date().toISOString();
   const cleanPatch: Record<string, unknown> = { updated_at: now };
 
+  // Horario automático: el switch manual pisa al horario hasta el próximo cambio programado;
+  // cambiar el horario o activarlo/desactivarlo borra ese pisado.
+  if (patch.is_open !== undefined) {
+    const current = (await getAppState()).settings;
+    const auto = patch.auto_schedule ?? current.auto_schedule;
+    // Sin horario automático no se toca la columna nueva (así el switch sigue andando
+    // aunque todavía no se haya corrido el schema.sql actualizado).
+    if (auto || current.manual_override_until) {
+      patch = {
+        ...patch,
+        manual_override_until: overrideUntilForToggle(
+          { auto_schedule: auto, weekly_schedule: patch.weekly_schedule ?? current.weekly_schedule },
+          patch.is_open
+        ),
+      };
+    }
+  } else if (patch.auto_schedule !== undefined || patch.weekly_schedule !== undefined) {
+    patch = { ...patch, manual_override_until: null };
+  }
+
   if (patch.is_open !== undefined) cleanPatch.is_open = patch.is_open;
+  if (patch.auto_schedule !== undefined) cleanPatch.auto_schedule = Boolean(patch.auto_schedule);
+  if (patch.weekly_schedule !== undefined) {
+    cleanPatch.weekly_schedule = normalizeWeeklySchedule(patch.weekly_schedule);
+  }
+  if (patch.manual_override_until !== undefined) {
+    cleanPatch.manual_override_until = patch.manual_override_until;
+  }
   if (patch.delivery_fee !== undefined) cleanPatch.delivery_fee = patch.delivery_fee;
   if (patch.delivery_zones !== undefined) {
     const normalizedZones = normalizeDeliveryZones(patch.delivery_zones);
@@ -1319,6 +1355,9 @@ export async function updateStoreSettings(
           msg.includes("categories") ||
           msg.includes("delivery_zones") ||
           msg.includes("burgers_section_title") ||
+          msg.includes("auto_schedule") ||
+          msg.includes("weekly_schedule") ||
+          msg.includes("manual_override_until") ||
           error.code === "42703" ||
           error.code === "PGRST204"
         ) {
@@ -1351,6 +1390,7 @@ export async function updateStoreSettings(
         sanitizeText(patch.burgers_section_title ?? db.settings.burgers_section_title, 60) ||
         "Hamburguesas",
       categories: normalizeCategories(patch.categories ?? db.settings.categories),
+      weekly_schedule: normalizeWeeklySchedule(patch.weekly_schedule ?? db.settings.weekly_schedule),
       updated_at: now,
     };
     await writeLocalDb(db);

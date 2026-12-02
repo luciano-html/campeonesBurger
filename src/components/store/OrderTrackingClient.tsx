@@ -583,16 +583,6 @@ export function OrderTrackingClient({
         </section>
 
         {detailSection}
-
-        {/* Vista previa del layout exacto que recibe el negocio por WhatsApp */}
-    <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
-          <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
-            Mensaje armado para WhatsApp
-          </h2>
-          <pre className="mt-3 whitespace-pre-wrap rounded-xl border border-navy-border bg-navy-deep p-3.5 font-mono text-xs leading-relaxed text-celeste-soft">
-            {order.whatsapp_message}
-          </pre>
-        </section>
       </div>
     </div>
   );

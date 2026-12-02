@@ -1,4 +1,5 @@
 import { DEFAULT_DELIVERY_ZONES, KNOWN_BURGER_MODULES } from "@/lib/burger-modules";
+import { DEFAULT_WEEKLY_SCHEDULE } from "@/lib/store-schedule";
 import type { CategoryConfig, Product, StoreSettings } from "@/types/domain";
 
 const STORAGE_BASE =
@@ -31,6 +32,9 @@ export const DEFAULT_CATEGORIES: CategoryConfig[] = [
 export const INITIAL_SETTINGS: StoreSettings = {
   id: 1,
   is_open: true,
+  auto_schedule: false,
+  weekly_schedule: DEFAULT_WEEKLY_SCHEDULE,
+  manual_override_until: null,
   delivery_fee: 1500,
   delivery_zones: DEFAULT_DELIVERY_ZONES,
   whatsapp_number: "5493424365236",

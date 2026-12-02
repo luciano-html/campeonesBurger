@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffectiveSettings } from "@/lib/use-store-open";
 import { DeveloperCredit } from "@/components/DeveloperCredit";
 import { ReportProblemDialog } from "@/components/ReportProblemDialog";
 import Link from "next/link";
@@ -36,7 +37,8 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
   const router = useRouter();
   const [reportOpen, setReportOpen] = useState(false);
   const { state } = useAppState(initialState);
-  const { settings, products } = state;
+  const { products } = state;
+  const settings = useEffectiveSettings(state.settings);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
