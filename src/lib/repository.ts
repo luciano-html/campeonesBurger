@@ -229,7 +229,7 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       cash_closures: Array.isArray(parsed.cash_closures) ? parsed.cash_closures : [],
-      lastOrderNumber: parsed.lastOrderNumber || 100,
+      lastOrderNumber: parsed.lastOrderNumber ?? 0,
       error_reports: Array.isArray(parsed.error_reports) ? parsed.error_reports : [],
       lastReportNumber: parsed.lastReportNumber || 0,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
@@ -244,7 +244,7 @@ async function readLocalDb(): Promise<LocalDbSchema> {
       products: INITIAL_PRODUCTS,
       orders: [],
       cash_closures: [],
-      lastOrderNumber: 100,
+      lastOrderNumber: 0,
       updatedAt: new Date().toISOString(),
     };
     await fs.mkdir(DATA_DIR, { recursive: true });
@@ -412,8 +412,13 @@ export interface CreateOrderInput {
   }>;
 }
 
+/** Código visible del pedido: el primero es CB-001 (con 3 dígitos mínimo). */
+export function formatOrderCode(n: number): string {
+  return `CB-${String(n).padStart(3, "0")}`;
+}
+
 function getMaxOrderNumber(orders: Order[]): number {
-  let maxNum = 100;
+  let maxNum = 0;
   for (const order of orders) {
     const match = /^CB-(\d+)$/i.exec(order.code.trim());
     if (!match) continue;
@@ -576,7 +581,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
       for (let attempt = 0; attempt < 8; attempt++) {
         const code =
-          attempt < 6 ? `CB-${baseNum + attempt}` : `CB-${Date.now().toString().slice(-6)}`;
+          attempt < 6 ? formatOrderCode(baseNum + attempt) : `CB-${Date.now().toString().slice(-6)}`;
         const now = new Date().toISOString();
         const whatsappMessage = buildWhatsappMessage({
           code,
@@ -668,8 +673,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
 
   return enqueueWrite(async () => {
     const db = await readLocalDb();
-    db.lastOrderNumber = Math.max(db.lastOrderNumber || 100, getMaxOrderNumber(db.orders)) + 1;
-    const code = `CB-${db.lastOrderNumber}`;
+    db.lastOrderNumber = Math.max(db.lastOrderNumber || 0, getMaxOrderNumber(db.orders)) + 1;
+    const code = formatOrderCode(db.lastOrderNumber);
     const now = new Date().toISOString();
     const publicSettings = sanitizePublicSettings(db.settings);
     const whatsappMessage = buildWhatsappMessage({

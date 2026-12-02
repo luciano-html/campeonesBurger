@@ -226,7 +226,7 @@ Validaciones, en orden:
 6. **Envío:** la web **no asigna zona**. Un delivery web nace con `delivery_fee = 0` y `delivery_zone_id = null`, o sea **envío a confirmar**. Aunque el navegador mande una zona, se ignora.
 7. `total = subtotal + delivery_fee`.
 8. Efectivo: si el cliente indicó con cuánto paga, debe ser mayor o igual al total. Si no indicó nada, se acepta (es opcional).
-9. Código: `CB-<máximo existente + 1>` (empieza en 101). Si hay choque de unicidad, prueba hasta 6 números siguientes y después usa un respaldo con el timestamp.
+9. Código: `CB-<máximo existente + 1>` con 3 dígitos mínimo (el primero es `CB-001`). Si hay choque de unicidad, prueba hasta 6 números siguientes y después usa un respaldo con el timestamp.
 10. Se genera `whatsapp_message` (§9.1) y se guarda con `status: "pending_wsp"`, `wsp_confirmed: false`.
 
 Después de guardar, el navegador:
