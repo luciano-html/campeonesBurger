@@ -2705,16 +2705,6 @@ function OrderCard({
                   </div>
                 </div>
               )}
-              {hasPhone && needsShippingStep && (
-                <button
-                  type="button"
-                  disabled
-                  className="flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-navy-border px-3 py-2 text-xs font-extrabold text-celeste-soft/60"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  Primero definí el envío
-                </button>
-              )}
               {hasPhone && order.wsp_confirmed ? (
                 <a
                   href={buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true })}

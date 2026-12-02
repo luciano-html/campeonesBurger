@@ -292,7 +292,7 @@ La conversación de confirmación la hace el empleado **a mano en su WhatsApp**:
 
 En la tarjeta del pedido pendiente:
 
-0. **Si es delivery y el envío no está fijado:** aparece "Elegir zona de envío", con un desplegable de zonas y un campo "Otro monto". El botón de seguimiento queda **bloqueado** ("Primero definí el envío"). El empleado le pasa el monto al cliente por WhatsApp y lo fija en la tarjeta: `PATCH /api/orders/[code]` con `delivery_zone_id` (o `"manual"` + `delivery_fee`), y el servidor recalcula el total. Un monto manual de **0** cuenta como fijado (envío gratis).
+0. **Si es delivery y el envío no está fijado:** aparece "Elegir zona de envío", con un desplegable de zonas y un campo "Otro monto". El botón de seguimiento **no aparece** hasta fijar el envío. El empleado le pasa el monto al cliente por WhatsApp y lo fija en la tarjeta: `PATCH /api/orders/[code]` con `delivery_zone_id` (o `"manual"` + `delivery_fee`), y el servidor recalcula el total. Un monto manual de **0** cuenta como fijado (envío gratis).
 1. **"Enviar seguimiento al cliente":** cuando el cliente confirmó (y mandó el comprobante, si paga por transferencia), abre WhatsApp con el mensaje corto **"pedido confirmado + link"** (§9.4) y marca `wsp_confirmed = true` → "Venta concretada · Seguimiento enviado". Se puede desmarcar.
    - Ya confirmado, el botón pasa a "Reenviar link de seguimiento" y manda ese mismo mensaje.
    - El mensaje se entrega según el modo del equipo (§9) y **dentro del toque** del usuario, antes del fetch, para que el navegador no bloquee la apertura.
