@@ -28,7 +28,10 @@ export function SectionIndex({ items, ariaLabel }: { items: SectionIndexItem[]; 
     const update = () => {
       frame = 0;
       const line = headerBottom() + 40;
-      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      // Solo cuenta como "final de página" si la página realmente se puede scrollear y ya se scrolleó.
+      const scrollable = document.documentElement.scrollHeight > window.innerHeight + 8;
+      const atBottom =
+        scrollable && window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
       let current = items[0]?.id ?? null;
       for (const item of items) {
         const el = document.getElementById(item.id);
@@ -69,7 +72,7 @@ export function SectionIndex({ items, ariaLabel }: { items: SectionIndexItem[]; 
   return (
     <nav
       aria-label={ariaLabel}
-      className="fixed left-1.5 top-1/2 z-20 max-h-[70vh] -translate-y-1/2 overflow-y-auto overflow-x-hidden py-2 pr-2 [scrollbar-width:none] xl:left-4 [&::-webkit-scrollbar]:hidden"
+      className="fixed left-1.5 top-1/2 z-20 max-h-[70vh] -translate-y-1/2 overflow-y-auto py-2 pr-2 [scrollbar-width:none] xl:left-4 [&::-webkit-scrollbar]:hidden"
     >
       <ul className="flex flex-col gap-3.5">
         {items.map((item) => {
@@ -80,22 +83,23 @@ export function SectionIndex({ items, ariaLabel }: { items: SectionIndexItem[]; 
                 type="button"
                 onClick={() => goTo(item.id)}
                 aria-current={active ? "location" : undefined}
-                className={`group flex origin-left items-center gap-2.5 text-left transition-transform duration-200 ease-out ${
-                  active ? "scale-[1.3]" : "scale-100 hover:scale-[1.12]"
-                }`}
+                className="group flex items-center gap-2.5 text-left"
               >
+                {/* El tamaño cambia de verdad (no con scale) para que el texto nunca quede recortado */}
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                  <span
+                    className={`rounded-full transition-all duration-200 ease-out ${
+                      active
+                        ? "h-4 w-4 bg-celeste shadow-[0_0_0_3px_rgba(56,189,248,0.25)]"
+                        : "h-2 w-2 bg-slate-500 group-hover:h-3 group-hover:w-3 group-hover:bg-celeste-soft"
+                    }`}
+                  />
+                </span>
                 <span
-                  className={`h-2 w-2 shrink-0 rounded-full transition-colors duration-200 ${
+                  className={`whitespace-nowrap rounded-md transition-all duration-200 ease-out ${
                     active
-                      ? "bg-celeste shadow-[0_0_0_3px_rgba(56,189,248,0.25)]"
-                      : "bg-slate-500 group-hover:bg-celeste-soft"
-                  }`}
-                />
-                <span
-                  className={`whitespace-nowrap rounded-md text-[11px] font-bold transition-colors duration-200 ${
-                    active
-                      ? "bg-[#0A192F]/90 px-1.5 py-0.5 text-[#F8FAFC] xl:bg-transparent xl:px-0 xl:py-0"
-                      : "hidden bg-[#0A192F]/90 px-1.5 py-0.5 text-celeste-soft group-hover:inline group-hover:text-[#F8FAFC] xl:inline xl:bg-transparent xl:px-0 xl:py-0"
+                      ? "bg-[#0A192F]/90 px-1.5 py-0.5 text-sm font-extrabold text-[#F8FAFC] xl:bg-transparent xl:px-0 xl:py-0"
+                      : "hidden bg-[#0A192F]/90 px-1.5 py-0.5 text-[11px] font-bold text-celeste-soft group-hover:inline group-hover:text-xs group-hover:text-[#F8FAFC] xl:inline xl:bg-transparent xl:px-0 xl:py-0"
                   }`}
                 >
                   {item.label}
