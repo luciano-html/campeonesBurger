@@ -67,6 +67,7 @@ import {
   type WeeklySchedule,
 } from "@/lib/store-schedule";
 import { useStoreOpen } from "@/lib/use-store-open";
+import { SectionIndex } from "@/components/admin/SectionIndex";
 import {
   buildItemsSummaryFromOrders,
   calculateSuppliesSummary,
@@ -1502,9 +1503,20 @@ export function AdminClient({ initialState }: AdminClientProps) {
 
         {activeTab === "settings" && (
           <div className="mx-auto max-w-2xl space-y-5">
-            <ErrorReportsPanel onUnauthorized={handleUnauthorized} />
+            <SectionIndex
+              ariaLabel="Secciones de configuración"
+              items={[
+                { id: "cfg-reportes", label: "Reportes de problemas" },
+                { id: "cfg-zonas", label: "Zonas y valores de envío" },
+                { id: "cfg-local", label: "Configuración del local" },
+                { id: "cfg-categorias", label: "Categorías de la carta" },
+              ]}
+            />
+            <div id="cfg-reportes">
+              <ErrorReportsPanel onUnauthorized={handleUnauthorized} />
+            </div>
             {/* Gestor editable de Zonas y Valores de Envío */}
-            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+            <section id="cfg-zonas" className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center justify-between gap-2 border-b border-navy-border pb-3">
                 <div className="flex items-center gap-2">
                   <Truck className="h-5 w-5 text-celeste" />
@@ -1648,7 +1660,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
             </section>
 
             {/* Configuración general del local */}
-            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+            <section id="cfg-local" className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center gap-2 border-b border-navy-border pb-3">
                 <SlidersHorizontal className="h-5 w-5 text-celeste" />
                 <h2 className="text-lg font-extrabold text-[#F8FAFC]">
@@ -1905,7 +1917,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
             </section>
 
             {/* Gestor de Categorías con Deshacer */}
-            <section className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
+            <section id="cfg-categorias" className="rounded-2xl border border-navy-border bg-[#0E213B] p-5">
               <div className="flex items-center gap-2 border-b border-navy-border pb-3">
                 <FolderPlus className="h-5 w-5 text-celeste" />
                 <div>

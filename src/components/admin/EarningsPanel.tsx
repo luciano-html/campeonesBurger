@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { formatComboSummary } from "@/lib/combos";
 import { formatARS, formatTimeAR } from "@/lib/format";
+import { SectionIndex } from "@/components/admin/SectionIndex";
 import { calculateSuppliesSummary, mergeSuppliesSummaries } from "@/lib/supplies";
 import { buildCustomerWhatsappUrl } from "@/lib/whatsapp";
 import { wspClick } from "@/lib/wsp-send";
@@ -164,8 +165,19 @@ export function EarningsPanel({
 
   return (
     <section className="space-y-5">
+      <SectionIndex
+        ariaLabel="Secciones de ganancias"
+        items={[
+          { id: "gan-caja", label: "Caja del turno actual" },
+          { id: "gan-historial", label: "Ganancias por fecha" },
+          ...visibleClosures.map((c) => ({
+            id: `gan-cierre-${c.id}`,
+            label: `${formatDateKeyAR(c.date_key)} · ${formatTimeAR(c.closed_at)} hs`,
+          })),
+        ]}
+      />
       {/* Caja abierta actual (Entregados sin cerrar) */}
-      <div className="rounded-lg border border-navy-border bg-[#0E213B]">
+      <div id="gan-caja" className="rounded-lg border border-navy-border bg-[#0E213B]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy-border px-5 py-4">
           <div>
             <h2 className="flex items-center gap-2 text-base font-extrabold text-[#F8FAFC]">
@@ -216,7 +228,7 @@ export function EarningsPanel({
       </div>
 
       {/* Historial de cierres por fecha */}
-      <div className="rounded-lg border border-navy-border bg-[#0E213B] p-5">
+      <div id="gan-historial" className="rounded-lg border border-navy-border bg-[#0E213B] p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy-border pb-3">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#F8FAFC]">
@@ -271,6 +283,7 @@ export function EarningsPanel({
               return (
                 <article
                   key={closure.id}
+                  id={`gan-cierre-${closure.id}`}
                   className="rounded-xl border border-navy-border bg-[#071426] p-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy-border/80 pb-3">
