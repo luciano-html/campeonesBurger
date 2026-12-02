@@ -45,7 +45,7 @@
 2. El servidor **recalcula todos los precios**, guarda el pedido con un código correlativo (`CB-131`) y genera un mensaje prearmado.
 3. El navegador abre WhatsApp hacia el número del local con ese mensaje, y la página pasa al **seguimiento en vivo** del pedido.
 4. En el panel, el pedido aparece solo en la columna "Pendiente" (la app **no manda** ningún mensaje de confirmación). El empleado le contesta al cliente **a mano en su WhatsApp**, que ya tiene el pedido escrito. Si es delivery, le informa el envío y lo **fija en la tarjeta** (zona o monto manual).
-5. Cuando el cliente confirma y manda el comprobante (si transfiere), el empleado toca **"Cliente confirmó y pagó · enviar seguimiento"**: es el único mensaje que la app arma en este paso, e incluye el link de seguimiento. Marca la **venta concretada**.
+5. Cuando el cliente confirma y manda el comprobante (si transfiere), el empleado toca **"Enviar seguimiento al cliente"**: es el único mensaje que la app arma en este paso, e incluye el link de seguimiento. Marca la **venta concretada**.
 6. El pedido avanza por cocina, luego reparto o retiro, y termina en entregado. Se imprime una **comanda térmica de 80 mm** sin precios para quien cocina.
 7. Al terminar la jornada, **Cerrar caja** archiva los pedidos entregados y calcula totales por medio de pago, envíos, lo vendido e insumos consumidos.
 8. A los 30 días, un cron borra los datos personales y conserva importes y productos.
@@ -289,7 +289,7 @@ La conversación de confirmación la hace el empleado **a mano en su WhatsApp**:
 En la tarjeta del pedido pendiente:
 
 0. **Si es delivery y el envío no está fijado:** aparece "Elegir zona de envío", con un desplegable de zonas y un campo "Otro monto". El botón de seguimiento queda **bloqueado** ("Primero definí el envío"). El empleado le pasa el monto al cliente por WhatsApp y lo fija en la tarjeta: `PATCH /api/orders/[code]` con `delivery_zone_id` (o `"manual"` + `delivery_fee`), y el servidor recalcula el total. Un monto manual de **0** cuenta como fijado (envío gratis).
-1. **"Cliente confirmó y pagó · enviar seguimiento":** cuando el cliente confirmó (y mandó el comprobante, si paga por transferencia), abre WhatsApp con el mensaje corto **"pedido confirmado + link"** (§9.4) y marca `wsp_confirmed = true` → "Venta concretada · Seguimiento enviado". Se puede desmarcar.
+1. **"Enviar seguimiento al cliente":** cuando el cliente confirmó (y mandó el comprobante, si paga por transferencia), abre WhatsApp con el mensaje corto **"pedido confirmado + link"** (§9.4) y marca `wsp_confirmed = true` → "Venta concretada · Seguimiento enviado". Se puede desmarcar.
    - Ya confirmado, el botón pasa a "Reenviar link de seguimiento" y manda ese mismo mensaje.
    - El mensaje se entrega según el modo del equipo (§9) y **dentro del toque** del usuario, antes del fetch, para que el navegador no bloquee la apertura.
    - Sin teléfono, el botón es "Marcar venta confirmada" (no envía nada).
@@ -371,7 +371,7 @@ Lo usa el botón "WSP" de los pedidos POS: esos clientes no escribieron por la w
 
 > ¡Tu pedido *#CB-131* está confirmado! Para ver el estado de tu pedido entrá acá: {link}
 
-Lo manda el botón "Cliente confirmó y pagó · enviar seguimiento" y su reenvío. Solo el link: el desglose y el alias ya los pasó el empleado por WhatsApp y están en el mensaje del cliente.
+Lo manda el botón "Enviar seguimiento al cliente" y su reenvío. Solo el link: el desglose y el alias ya los pasó el empleado por WhatsApp y están en el mensaje del cliente.
 
 ### 9.5. Local → cliente: salió el cadete (`buildOnTheWayWhatsappUrl`)
 
@@ -405,7 +405,7 @@ Textos de estado para el cliente: pantalla de espera «¡Tu pedido se envió con
 
 1. **Pendiente WSP/Mostrador** (`pending_wsp`): orden **FIFO** por `created_at`, numerado `#1…#N` (posición en la cola). Cada tarjeta muestra la espera en minutos y, en los web, el bloque de confirmación (§6.5).
 2. **En preparación** (`preparing`): muestra el total de insumo principal en cocina ("X med. en plancha", `getOrderTotalPatties`).
-3. **En reparto** (`delivering`): solo delivery. Con teléfono, botón **"Avisar por WSP que salió el cadete"** (§9.5) en el detalle y, **con la tarjeta contraída**, un link verde **"Avisar al cliente"** que manda el mismo mensaje. Al tocarlo queda en verde ("Cliente avisado"), solo como marca visual (no se guarda). En **Pendiente**, con la venta ya confirmada y la tarjeta contraída, ese mismo link verde reenvía el seguimiento (pedido web: solo el link, §9.4; mostrador: confirmación completa, §9.3).
+3. **En reparto** (`delivering`): solo delivery. Con teléfono, botón **"Avisar por WSP que salió el cadete"** (§9.5) en el detalle y, **con la tarjeta contraída**, un link verde **"Avisar al cliente"** que manda el mismo mensaje. Al tocarlo queda en verde ("Cliente avisado"), solo como marca visual (no se guarda). Con la tarjeta contraída, **todos los mensajes de WhatsApp van como hipervínculo verde subrayado**: en **Pendiente** sin confirmar, «Enviar seguimiento al cliente» (marca la venta concretada y manda el link, §9.4); en **Pendiente de mostrador** ya confirmado, «Avisar al cliente» con la confirmación completa (§9.3). En pedidos web ya confirmados no hay link: el cliente fue avisado al enviar el seguimiento (el reenvío está en el detalle).
 4. **Entregado**, dividida en dos bloques: arriba **"Por entregar en local"** (`ready_pickup`) y abajo **"Entregados"** (`completed` sin `closure_id`). **Solo estos últimos entran en el cierre de caja.**
 
 Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, retroceder y, en algunos casos, un atajo (pickup en preparación → "Ya entregado").

@@ -2127,7 +2127,7 @@ function OrderCard({
     .join(" + ");
   const paymentLabel = order.payment_method === "transfer" ? "Transferencia" : "Efectivo";
 
-  const confirmLabel = hasPhone ? "Cliente confirmó y pagó · enviar seguimiento" : "Marcar venta confirmada";
+  const confirmLabel = hasPhone ? "Enviar seguimiento al cliente" : "Marcar venta confirmada";
 
   /** Próximo paso, visible con la tarjeta contraída: la operación sigue siendo de un toque. */
   const renderPrimaryAction = () => {
@@ -2141,6 +2141,20 @@ function OrderCard({
           >
             <MapPin className="h-4 w-4" />
             Elegir zona de envío
+          </button>
+        );
+      }
+      if (hasPhone) {
+        // Con la tarjeta contraída, los mensajes de WhatsApp van como hipervínculo verde (igual que "Avisar al cliente").
+        return (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirmSale ?? onToggleWsp}
+            className="inline-flex items-center gap-1.5 py-1 text-xs font-bold text-[#25D366] underline underline-offset-2 hover:text-[#4ADE80] disabled:opacity-50"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            {confirmLabel}
           </button>
         );
       }
@@ -2278,12 +2292,10 @@ function OrderCard({
         </div>
       </button>
 
-      {!expanded && isWspFlow && order.wsp_confirmed && hasPhone && (() => {
-        // Pedido web: solo el link de seguimiento. Mostrador: confirmación completa (nunca recibió el pedido por la web).
-        const url =
-          order.source === "pos"
-            ? buildCustomerWhatsappUrl(order, { confirmed: true, transferAlias })
-            : buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true });
+      {!expanded && isWspFlow && order.wsp_confirmed && order.source === "pos" && hasPhone && (() => {
+        // Mostrador: nunca recibió el pedido por la web, así que se le manda la confirmación completa.
+        // En pedidos web el cliente ya fue avisado al enviar el seguimiento, por eso no hay link acá.
+        const url = buildCustomerWhatsappUrl(order, { confirmed: true, transferAlias });
         return (
           <div className="mt-2 flex">
             <a
