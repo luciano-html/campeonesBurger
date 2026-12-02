@@ -494,7 +494,7 @@ export function NewComboDialog({
                     type="number"
                     min={0}
                     max={90}
-                    step={1}
+                    step="any"
                     value={discountPct}
                     onChange={(e) => setDiscountPct(e.target.value)}
                     className="w-full rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2 font-mono text-sm font-bold text-[#F8FAFC] focus:border-celeste focus:outline-none tabular-nums"
@@ -515,7 +515,7 @@ export function NewComboDialog({
                     id={fixedId}
                     type="number"
                     min={0}
-                    step={100}
+                    step="any"
                     value={fixedPrice}
                     onChange={(e) => setFixedPrice(e.target.value)}
                     className="w-full rounded-xl border border-navy-border bg-[#0E213B] px-3 py-2 font-mono text-sm font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"

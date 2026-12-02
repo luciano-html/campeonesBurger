@@ -1582,7 +1582,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                         type="number"
                         aria-label={`Precio de zona ${zone.name}`}
                         min={0}
-                        step={100}
+                        step="any"
                         value={zone.priceInput}
                         onChange={(e) =>
                           handleUpdateZoneField(index, "priceInput", e.target.value)
@@ -1617,7 +1617,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
                   <input
                     type="number"
                     min={0}
-                    step={100}
+                    step="any"
                     value={newZonePrice}
                     onChange={(e) => setNewZonePrice(e.target.value)}
                     placeholder="Precio ARS"
@@ -3337,7 +3337,7 @@ function MenuEditor({
                     <input
                       type="number"
                       min={0}
-                      step={100}
+                      step="any"
                       value={v.price === 0 ? "" : v.price}
                       placeholder="0"
                       onChange={(e) => handlePriceChange(product, v.id, Number(e.target.value))}

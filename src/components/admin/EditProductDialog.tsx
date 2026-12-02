@@ -944,7 +944,7 @@ export function EditProductDialog({
                       <input
                         type="number"
                         min={1}
-                        step={100}
+                        step="any"
                         required
                         value={v.priceInput}
                         onChange={(e) => handleVariantChange(idx, "priceInput", e.target.value)}
@@ -957,7 +957,7 @@ export function EditProductDialog({
                       <input
                         type="number"
                         min={0}
-                        step={100}
+                        step="any"
                         value={v.compareAtInput}
                         placeholder="0"
                         onChange={(e) =>

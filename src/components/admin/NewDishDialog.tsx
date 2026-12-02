@@ -456,7 +456,7 @@ export function NewDishDialog({
                 id={singlePriceId}
                 type="number"
                 min={0}
-                step={100}
+                step="any"
                 required
                 value={singlePrice}
                 onChange={(e) => setSinglePrice(e.target.value)}
@@ -483,7 +483,7 @@ export function NewDishDialog({
                     <input
                       type="number"
                       min={0}
-                      step={100}
+                      step="any"
                       value={slot.value}
                       onChange={(e) => slot.set(e.target.value)}
                       className="w-full rounded-lg border border-navy-border bg-[#0E213B] px-2 py-1 font-mono text-sm font-bold text-gold focus:border-celeste focus:outline-none tabular-nums"
