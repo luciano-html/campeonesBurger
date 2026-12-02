@@ -129,8 +129,6 @@ export function StorefrontClient({ initialState }: StorefrontClientProps) {
 
   return (
     <div className="min-h-screen bg-navy-deep pb-28 text-[#F8FAFC]">
-      {/* Filete cuadrillé celeste y blanco del packaging */}
-      <div className="cb-cuadrille h-1.5 w-full" aria-hidden="true" />
 
       {/* Cabecera y filtros pegajosos */}
       <div className="sticky top-0 z-30 bg-navy-deep/95 backdrop-blur-md">
