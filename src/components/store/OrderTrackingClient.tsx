@@ -218,6 +218,154 @@ export function OrderTrackingClient({
     );
   }
 
+  // Detalle del pedido (datos de entrega, ítems, pago/alias y totales): se ve en la espera y en el seguimiento.
+  const detailSection = (
+    <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
+      <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
+        Detalle completo del pedido
+      </h2>
+
+      <div className="mt-3 space-y-2 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-bold text-[#F8FAFC]">
+            {order.customer_name}
+            {order.customer_phone.trim() ? ` · ${order.customer_phone}` : ""}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-md border border-celeste/35 bg-celeste/10 px-2 py-0.5 text-[11px] font-bold text-celeste">
+            {order.fulfillment_type === "delivery" ? (
+              <>
+                <Truck className="h-3 w-3" />
+                Delivery{order.delivery_zone_name ? ` · ${order.delivery_zone_name}` : ""}
+              </>
+            ) : (
+              <>
+                <Store className="h-3 w-3" />
+                Retiro en local
+              </>
+            )}
+          </span>
+        </div>
+
+        {order.fulfillment_type === "delivery" ? (
+          <div className="flex items-start gap-2 text-celeste-soft">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+            <div>
+              <p className="font-semibold text-[#F8FAFC]">
+                {order.address || "Dirección a confirmar"}
+              </p>
+              {order.address_notes?.trim() && (
+                <p className="mt-0.5 text-xs text-celeste-soft">
+                  Referencia: {order.address_notes.trim()}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-start gap-2 text-celeste-soft">
+            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+            <p>Punto de retiro: {livePickupAddress}</p>
+          </div>
+        )}
+      </div>
+
+      <ul className="mt-3 divide-y divide-navy-border/80 rounded-xl border border-navy-border bg-navy-deep px-3.5 py-1">
+        {order.items.map((item, idx) => (
+          <li key={`${item.productId}-${idx}`} className="py-2.5 text-xs">
+            <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
+              <span>
+                <span className="text-gold tabular-nums">{item.quantity}x</span> {item.name}{" "}
+                {(item.combo_items?.length || item.patties > 0) && (
+                  <span className="text-celeste">({item.variantLabel})</span>
+                )}
+              </span>
+              <span className="shrink-0 font-bold text-gold tabular-nums">
+                {formatARS(item.unitPrice * item.quantity)}
+              </span>
+            </div>
+
+            {item.combo_items?.length ? (
+              <ul className="mt-1 space-y-0.5 pl-3 text-xs text-celeste-soft tabular-nums">
+                {item.combo_items.map((sub, sIdx) => (
+                  <li key={`${sub.productId}-${sIdx}`}>
+                    · {sub.quantity * item.quantity}x {sub.name}
+                    {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {item.comment.trim() && (
+              <p className="mt-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                Comentario: {item.comment.trim()}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-3 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
+        {order.payment_method === "transfer" ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-bold text-[#F8FAFC]">Pago por Transferencia</p>
+              <p className="mt-0.5 text-celeste-soft">
+                Alias: <span className="font-mono font-bold text-celeste">{liveAlias}</span> ·
+                Enviá el comprobante por WhatsApp
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyAlias}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-celeste/40 bg-navy-surface px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
+            >
+              {copiedAlias ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  Copiado
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-celeste" />
+                  Copiar alias
+                </>
+              )}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <span className="font-bold text-[#F8FAFC]">Pago en Efectivo</span>
+            <span className="text-celeste-soft">
+              {cashChange > 0 && order.cash_tendered
+                ? `Abonás ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)}`
+                : "Pago justo"}
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-3 space-y-1 border-t border-navy-border pt-3 text-xs text-celeste-soft tabular-nums">
+        <div className="flex justify-between">
+          <span>Subtotal</span>
+          <span>{formatARS(order.subtotal)}</span>
+        </div>
+        {order.fulfillment_type === "delivery" && (
+          <div className="flex justify-between">
+            <span>
+              Envío{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}
+            </span>
+            <span>
+              {order.delivery_fee > 0 ? formatARS(order.delivery_fee) : "A confirmar por WhatsApp"}
+            </span>
+          </div>
+        )}
+        <div className="flex items-center justify-between pt-1 text-base font-extrabold text-[#F8FAFC]">
+          <span>Total del pedido</span>
+          <span className="text-gold">{formatARS(order.total)}</span>
+        </div>
+      </div>
+    </section>
+  );
+
   // Mientras el local no confirma la venta (no manda el link de seguimiento), el cliente solo ve que su
   // pedido llegó bien. Al confirmar, esta misma pantalla se actualiza sola con el seguimiento.
   if (order.status === "pending_wsp" && !order.wsp_confirmed) {
@@ -298,6 +446,8 @@ export function OrderTrackingClient({
               ¿No se abrió WhatsApp? Abrí el chat con el local
             </a>
           </section>
+
+          {detailSection}
         </div>
       </div>
     );
@@ -336,7 +486,7 @@ export function OrderTrackingClient({
           </div>
         </div>
 
-        <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
+    <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h1 className="font-display text-4xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
               Pedido <span className="font-mono text-gold">#{order.code}</span>
@@ -432,154 +582,10 @@ export function OrderTrackingClient({
           </div>
         </section>
 
-        {/* Detalle estructurado del pedido y entrega */}
-        <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
-          <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
-            Detalle completo del pedido
-          </h2>
-
-          <div className="mt-3 space-y-2 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-[#F8FAFC]">
-                {order.customer_name}
-                {order.customer_phone.trim() ? ` · ${order.customer_phone}` : ""}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md border border-celeste/35 bg-celeste/10 px-2 py-0.5 text-[11px] font-bold text-celeste">
-                {order.fulfillment_type === "delivery" ? (
-                  <>
-                    <Truck className="h-3 w-3" />
-                    Delivery{order.delivery_zone_name ? ` · ${order.delivery_zone_name}` : ""}
-                  </>
-                ) : (
-                  <>
-                    <Store className="h-3 w-3" />
-                    Retiro en local
-                  </>
-                )}
-              </span>
-            </div>
-
-            {order.fulfillment_type === "delivery" ? (
-              <div className="flex items-start gap-2 text-celeste-soft">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
-                <div>
-                  <p className="font-semibold text-[#F8FAFC]">
-                    {order.address || "Dirección a confirmar"}
-                  </p>
-                  {order.address_notes?.trim() && (
-                    <p className="mt-0.5 text-xs text-celeste-soft">
-                      Referencia: {order.address_notes.trim()}
-                    </p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2 text-celeste-soft">
-                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
-                <p>Punto de retiro: {livePickupAddress}</p>
-              </div>
-            )}
-          </div>
-
-          <ul className="mt-3 divide-y divide-navy-border/80 rounded-xl border border-navy-border bg-navy-deep px-3.5 py-1">
-            {order.items.map((item, idx) => (
-              <li key={`${item.productId}-${idx}`} className="py-2.5 text-xs">
-                <div className="flex items-baseline justify-between gap-2 font-bold text-[#F8FAFC]">
-                  <span>
-                    <span className="text-gold tabular-nums">{item.quantity}x</span> {item.name}{" "}
-                    {(item.combo_items?.length || item.patties > 0) && (
-                      <span className="text-celeste">({item.variantLabel})</span>
-                    )}
-                  </span>
-                  <span className="shrink-0 font-bold text-gold tabular-nums">
-                    {formatARS(item.unitPrice * item.quantity)}
-                  </span>
-                </div>
-
-                {item.combo_items?.length ? (
-                  <ul className="mt-1 space-y-0.5 pl-3 text-xs text-celeste-soft tabular-nums">
-                    {item.combo_items.map((sub, sIdx) => (
-                      <li key={`${sub.productId}-${sIdx}`}>
-                        · {sub.quantity * item.quantity}x {sub.name}
-                        {sub.patties > 0 ? ` (${sub.variantLabel})` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                {item.comment.trim() && (
-                  <p className="mt-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
-                    Comentario: {item.comment.trim()}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-3 rounded-xl border border-navy-border bg-navy-deep p-3.5 text-xs">
-            {order.payment_method === "transfer" ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-bold text-[#F8FAFC]">Pago por Transferencia</p>
-                  <p className="mt-0.5 text-celeste-soft">
-                    Alias: <span className="font-mono font-bold text-celeste">{liveAlias}</span> ·
-                    Enviá el comprobante por WhatsApp
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyAlias}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-celeste/40 bg-navy-surface px-2.5 py-1.5 text-xs font-bold text-[#F8FAFC] transition hover:border-celeste"
-                >
-                  {copiedAlias ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5 text-celeste" />
-                      Copiar alias
-                    </>
-                  )}
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                <span className="font-bold text-[#F8FAFC]">Pago en Efectivo</span>
-                <span className="text-celeste-soft">
-                  {cashChange > 0 && order.cash_tendered
-                    ? `Abonás ${formatARS(order.cash_tendered)} · Vuelto ${formatARS(cashChange)}`
-                    : "Pago justo"}
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-3 space-y-1 border-t border-navy-border pt-3 text-xs text-celeste-soft tabular-nums">
-            <div className="flex justify-between">
-              <span>Subtotal</span>
-              <span>{formatARS(order.subtotal)}</span>
-            </div>
-            {order.fulfillment_type === "delivery" && (
-              <div className="flex justify-between">
-                <span>
-                  Envío{order.delivery_zone_name ? ` (${order.delivery_zone_name})` : ""}
-                </span>
-                <span>
-                  {order.delivery_fee > 0 ? formatARS(order.delivery_fee) : "A confirmar por WhatsApp"}
-                </span>
-              </div>
-            )}
-            <div className="flex items-center justify-between pt-1 text-base font-extrabold text-[#F8FAFC]">
-              <span>Total del pedido</span>
-              <span className="text-gold">{formatARS(order.total)}</span>
-            </div>
-          </div>
-        </section>
+        {detailSection}
 
         {/* Vista previa del layout exacto que recibe el negocio por WhatsApp */}
-        <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
+    <section className="rounded-2xl border border-navy-border bg-navy-surface p-5">
           <h2 className="font-display text-xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
             Mensaje armado para WhatsApp
           </h2>
