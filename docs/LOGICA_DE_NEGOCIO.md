@@ -404,7 +404,7 @@ Textos de estado para el cliente: "Recibimos tu pedido" (pendiente sin confirmar
 
 1. **Pendiente WSP/Mostrador** (`pending_wsp`): orden **FIFO** por `created_at`, numerado `#1…#N` (posición en la cola). Cada tarjeta muestra la espera en minutos y, en los web, el bloque de confirmación (§6.5).
 2. **En preparación** (`preparing`): muestra el total de insumo principal en cocina ("X med. en plancha", `getOrderTotalPatties`).
-3. **En reparto** (`delivering`): solo delivery. Con teléfono, botón **"Avisar por WSP que salió el cadete"** (§9.5) en el detalle y, **con la tarjeta contraída**, un link verde **"Avisar al cliente"** que manda el mismo mensaje. Al tocarlo queda en verde ("Cliente avisado"), solo como marca visual (no se guarda).
+3. **En reparto** (`delivering`): solo delivery. Con teléfono, botón **"Avisar por WSP que salió el cadete"** (§9.5) en el detalle y, **con la tarjeta contraída**, un link verde **"Avisar al cliente"** que manda el mismo mensaje. Al tocarlo queda en verde ("Cliente avisado"), solo como marca visual (no se guarda). En **Pendiente**, con la venta ya confirmada y la tarjeta contraída, ese mismo link verde reenvía el seguimiento (pedido web: solo el link, §9.4; mostrador: confirmación completa, §9.3).
 4. **Entregado**, dividida en dos bloques: arriba **"Por entregar en local"** (`ready_pickup`) y abajo **"Entregados"** (`completed` sin `closure_id`). **Solo estos últimos entran en el cierre de caja.**
 
 Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, retroceder y, en algunos casos, un atajo (pickup en preparación → "Ya entregado").

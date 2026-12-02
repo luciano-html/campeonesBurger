@@ -2080,6 +2080,8 @@ function OrderCard({
   const [manualShipping, setManualShipping] = useState("");
   // Aviso "salió el cadete": solo marca visual en esta pantalla (no se guarda).
   const [onTheWaySent, setOnTheWaySent] = useState(false);
+  // Aviso del seguimiento desde la tarjeta contraída (pedido ya confirmado): marca visual, no se guarda.
+  const [trackingSent, setTrackingSent] = useState(false);
   const canNotifyOnTheWay =
     hasPhone && order.status === "delivering" && order.fulfillment_type === "delivery";
   // Delivery sin envío fijado (pedido web "a confirmar"): hay que elegir zona o monto antes de pedir confirmación.
@@ -2186,12 +2188,12 @@ function OrderCard({
 
   return (
     <article
-      className={`rounded-lg border bg-[#0E213B] p-3 ${fresh ? "cb-fresh" : ""} ${
+      className={`rounded-lg bg-[#0E213B] p-3 ${fresh ? "cb-fresh" : ""} ${
         isWspFlow
           ? order.wsp_confirmed
-            ? "border-emerald-400/50"
-            : "border-red-400/50"
-          : "border-navy-border"
+            ? "border-[3px] border-emerald-400/50"
+            : "border-[3px] border-red-400/50"
+          : "border border-navy-border"
       }`}
     >
       {/* Resumen (siempre visible): tocarlo despliega u oculta el detalle */}
@@ -2275,6 +2277,31 @@ function OrderCard({
           </span>
         </div>
       </button>
+
+      {!expanded && isWspFlow && order.wsp_confirmed && hasPhone && (() => {
+        // Pedido web: solo el link de seguimiento. Mostrador: confirmación completa (nunca recibió el pedido por la web).
+        const url =
+          order.source === "pos"
+            ? buildCustomerWhatsappUrl(order, { confirmed: true, transferAlias })
+            : buildCustomerWhatsappUrl(order, { confirmed: true, trackingOnly: true });
+        return (
+          <div className="mt-2 flex">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => {
+                wspClick(e, url, order.customer_name);
+                setTrackingSent(true);
+              }}
+              className="inline-flex items-center gap-1.5 py-1 text-xs font-bold text-[#25D366] underline underline-offset-2 hover:text-[#4ADE80]"
+            >
+              {trackingSent ? <Check className="h-3.5 w-3.5" /> : <MessageCircle className="h-3.5 w-3.5" />}
+              {trackingSent ? "Cliente avisado · avisar de nuevo" : "Avisar al cliente"}
+            </a>
+          </div>
+        );
+      })()}
 
       {!expanded && canNotifyOnTheWay && (
         <div className="mt-2 flex">
