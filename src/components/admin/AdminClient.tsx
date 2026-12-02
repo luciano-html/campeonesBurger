@@ -2276,6 +2276,24 @@ function OrderCard({
         </div>
       </button>
 
+      {!expanded && canNotifyOnTheWay && (
+        <div className="mt-2 flex">
+          <a
+            href={buildOnTheWayWhatsappUrl(order)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              wspClick(e, buildOnTheWayWhatsappUrl(order), order.customer_name);
+              setOnTheWaySent(true);
+            }}
+            className="inline-flex items-center gap-1.5 py-1 text-xs font-bold text-[#25D366] underline underline-offset-2 hover:text-[#4ADE80]"
+          >
+            {onTheWaySent ? <Check className="h-3.5 w-3.5" /> : <MessageCircle className="h-3.5 w-3.5" />}
+            {onTheWaySent ? "Cliente avisado · avisar de nuevo" : "Avisar al cliente"}
+          </a>
+        </div>
+      )}
+
       {!expanded && <div className="mt-2.5">{renderPrimaryAction()}</div>}
 
       {expanded && (
