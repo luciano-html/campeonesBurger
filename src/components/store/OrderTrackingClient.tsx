@@ -218,6 +218,91 @@ export function OrderTrackingClient({
     );
   }
 
+  // Mientras el local no confirma la venta (no manda el link de seguimiento), el cliente solo ve que su
+  // pedido llegó bien. Al confirmar, esta misma pantalla se actualiza sola con el seguimiento.
+  if (order.status === "pending_wsp" && !order.wsp_confirmed) {
+    return (
+      <div className="cb-page-in min-h-screen bg-navy-deep px-4 pb-12 pt-5 text-[#F8FAFC]">
+        <div className="mx-auto max-w-lg space-y-5">
+          <div className="flex items-center justify-between">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-navy-border bg-navy-surface px-3 py-2 text-xs font-bold text-celeste-soft transition hover:border-celeste hover:text-[#F8FAFC]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Volver a la carta
+            </Link>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={chime.toggle}
+                aria-pressed={chime.enabled}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                  chime.enabled
+                    ? "border-celeste/50 bg-celeste/10 text-[#F8FAFC] hover:border-celeste"
+                    : "border-navy-border bg-navy-surface text-celeste-soft hover:border-celeste"
+                }`}
+              >
+                {chime.enabled ? (
+                  <Bell className="h-4 w-4 text-celeste" />
+                ) : (
+                  <BellOff className="h-4 w-4" />
+                )}
+                {chime.enabled ? "Aviso con sonido" : "Sonido apagado"}
+              </button>
+              <CampeonesEmblem className="h-9 w-9" />
+            </div>
+          </div>
+
+          <section className="rounded-2xl border border-navy-border bg-navy-surface p-6 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-400/60 bg-emerald-500/15">
+              <CheckCircle2 className="h-9 w-9 text-emerald-300" />
+            </div>
+            <p className="mt-4 text-xs font-semibold text-celeste-soft tabular-nums">
+              {formatTimeAR(order.created_at)} hs
+            </p>
+            <h1 className="mt-1 font-display text-4xl font-extrabold uppercase tracking-tight text-[#F8FAFC]">
+              Pedido <span className="font-mono text-gold">#{order.code}</span>
+            </h1>
+            <p className="mt-3 text-lg font-extrabold text-emerald-200">¡Tu pedido se envió con éxito!</p>
+            <p className="mt-1 text-sm text-celeste-soft">
+              Ya lo recibimos. Ahora el local lo está revisando y te va a confirmar por WhatsApp.
+            </p>
+
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-5 flex items-center justify-center gap-2 rounded-xl border border-amber-400/45 bg-amber-500/10 px-3 py-3 text-sm font-bold text-amber-200"
+            >
+              <Clock className="h-4 w-4 shrink-0 motion-safe:animate-pulse" />
+              Esperando la confirmación del local…
+            </div>
+
+            <p className="mt-4 text-xs text-celeste-soft">
+              No hace falta que hagas nada más. Cuando lo confirmen, esta pantalla se actualiza sola y vas a
+              poder seguir tu pedido paso a paso. Si el local te escribe, respondele por WhatsApp.
+            </p>
+            {chime.enabled && !chime.unlocked && (
+              <p className="mt-2 text-xs text-celeste-soft">
+                Tocá la pantalla una vez y te avisamos con un sonido cuando lo confirmen.
+              </p>
+            )}
+
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-[#25D366] underline underline-offset-2 hover:text-[#4ADE80]"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              ¿No se abrió WhatsApp? Abrí el chat con el local
+            </a>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="cb-page-in min-h-screen bg-navy-deep px-4 pb-12 pt-5 text-[#F8FAFC]">
       <div className="mx-auto max-w-lg space-y-5">
