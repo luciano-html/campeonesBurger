@@ -263,3 +263,8 @@ Dirección estética: **"La Caja Nocturna de la Selección"**.
 - **Lista en el panel:** `Configuración → Reportes de problemas` (`ErrorReportsPanel.tsx`): filtros Abiertos/Resueltos/Todos, contexto técnico desplegable, `Ver captura` (se pide aparte a `GET /api/error-reports/[code]`; la lista no trae capturas), nota y `Marcar resuelto` / `Reabrir` (`PATCH`). No se recarga con el sondeo de 2,5 s (usa un ref para `onUnauthorized`).
 - **Tabla `error_reports`** (`supabase/schema.sql`): `number` identity → código `R-<n>`, `has_screenshot` columna generada, checks de `origin`/`kind`/`urgency`/`status`, RLS sin políticas públicas. **Retención:** el cron diario (`purgeOldErrorReports`) borra los resueltos hace más de 90 días y cualquier reporte de más de 180 días. La política de privacidad lo menciona.
 - **Tests:** `tests/error-reports.test.ts`.
+
+## Comandas canceladas
+- «Eliminar» en el tablero NO borra: pasa la comanda a `cancelled` (PATCH) y aparece en la pestaña **Canceladas** (`CancelledOrdersPanel`). No suma a ganancias. El botón Deshacer sigue funcionando.
+- Borrado definitivo: `DELETE /api/orders/[code]` con body `{pin}`; solo si la comanda ya está cancelada. PIN en `src/lib/trash-pin.ts` (por defecto `campeon`, o env `CB_TRASH_PIN`), con rate limit de intentos fallidos.
+- El índice lateral de secciones (`SectionIndex`) se oculta en mobile (< md).

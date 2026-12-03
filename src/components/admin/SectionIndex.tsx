@@ -16,7 +16,7 @@ function headerBottom(): number {
 /**
  * Índice lateral con puntos: cada punto lleva a una sección, el de la sección que se está viendo
  * crece más (scroll-spy) y al pasar el mouse el resto crece un poco.
- * Pantallas anchas: todos los nombres visibles. Pantallas angostas: solo puntos, y el nombre
+ * Pantallas anchas: todos los nombres visibles. En mobile (< md) se oculta. Pantallas medianas: solo puntos, y el nombre
  * aparece en el activo o al pasar el mouse, para no tapar el contenido.
  */
 export function SectionIndex({ items, ariaLabel }: { items: SectionIndexItem[]; ariaLabel: string }) {
@@ -72,7 +72,7 @@ export function SectionIndex({ items, ariaLabel }: { items: SectionIndexItem[]; 
   return (
     <nav
       aria-label={ariaLabel}
-      className="fixed left-1.5 top-1/2 z-20 max-h-[70vh] -translate-y-1/2 overflow-y-auto py-2 pr-2 [scrollbar-width:none] xl:left-4 [&::-webkit-scrollbar]:hidden"
+      className="fixed left-1.5 top-1/2 z-20 hidden md:block max-h-[70vh] -translate-y-1/2 overflow-y-auto py-2 pr-2 [scrollbar-width:none] xl:left-4 [&::-webkit-scrollbar]:hidden"
     >
       <ul className="flex flex-col gap-3.5">
         {items.map((item) => {

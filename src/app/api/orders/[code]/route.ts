@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAdminPin, requireAdminPin } from "@/lib/admin-auth";
 import { rateLimit } from "@/lib/rate-limit";
+import { verifyTrashPin } from "@/lib/trash-pin";
 import { getClientIp, matchesTrackingToken, publicErrorMessage } from "@/lib/security";
 import { isTrackingExpired } from "@/lib/site";
 import {
@@ -183,6 +184,10 @@ export async function PUT(
   }
 }
 
+/**
+ * Eliminación DEFINITIVA de una comanda. Solo para comandas ya canceladas (vista «Canceladas») y
+ * con el PIN de borrado. El «Eliminar» normal del tablero NO borra: pasa la comanda a cancelada.
+ */
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ code: string }> }
@@ -192,6 +197,31 @@ export async function DELETE(
 
   try {
     const { code } = await params;
+    const body = (await request.json().catch(() => ({}))) as { pin?: unknown };
+
+    const key = `trashpin:${getClientIp(request)}`;
+    const limit = { limit: 5, windowSeconds: 600 };
+    if (!(await rateLimit(key, { ...limit, increment: false }))) {
+      return NextResponse.json(
+        { error: "Demasiados intentos. Probá de nuevo en unos minutos." },
+        { status: 429 }
+      );
+    }
+    if (!verifyTrashPin(body.pin)) {
+      await rateLimit(key, limit);
+      return NextResponse.json({ error: "PIN incorrecto." }, { status: 403 });
+    }
+
+    const current = await getOrderByCode(code);
+    if (!current) {
+      return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });
+    }
+    if (current.status !== "cancelled") {
+      return NextResponse.json(
+        { error: "Solo se pueden eliminar definitivamente comandas canceladas." },
+        { status: 400 }
+      );
+    }
     const deleted = await deleteOrder(code);
     if (!deleted) {
       return NextResponse.json({ error: "Pedido no encontrado" }, { status: 404 });

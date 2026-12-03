@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { CampeonesEmblem } from "@/components/CampeonesEmblem";
 import { UndoBanner } from "@/components/UndoBanner";
+import { CancelledOrdersPanel } from "@/components/admin/CancelledOrdersPanel";
 import { EarningsPanel } from "@/components/admin/EarningsPanel";
 import { EditOrderDialog } from "@/components/admin/EditOrderDialog";
 import { EditProductDialog } from "@/components/admin/EditProductDialog";
@@ -154,7 +155,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   const [reportDialog, setReportDialog] = useState<{ open: boolean; orderCode?: string }>({
     open: false,
   });
-  const [activeTab, setActiveTab] = useState<"orders" | "menu" | "earnings" | "settings">(
+  const [activeTab, setActiveTab] = useState<"orders" | "menu" | "earnings" | "cancelled" | "settings">(
     "orders"
   );
   const [mobileColumn, setMobileColumn] = useState<
@@ -1101,6 +1102,18 @@ export function AdminClient({ initialState }: AdminClientProps) {
               </button>
               <button
                 type="button"
+                onClick={() => setActiveTab("cancelled")}
+                className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition tabular-nums ${
+                  activeTab === "cancelled"
+                    ? "border-gold text-[#F8FAFC]"
+                    : "border-transparent text-celeste-soft hover:text-[#F8FAFC]"
+                }`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Canceladas ({orders.filter((o) => o.status === "cancelled").length})
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab("settings")}
                 className={`inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-bold transition ${
                   activeTab === "settings"
@@ -1498,6 +1511,14 @@ export function AdminClient({ initialState }: AdminClientProps) {
             closures={cash_closures}
             onRequestCloseCash={() => setCloseCashOpen(true)}
             onPrintOrder={(ord) => setTicketOrder(ord)}
+          />
+        )}
+
+        {activeTab === "cancelled" && (
+          <CancelledOrdersPanel
+            orders={orders}
+            onChanged={() => void refresh()}
+            onUnauthorized={handleUnauthorized}
           />
         )}
 
@@ -2107,7 +2128,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         onClose={() => setReportDialog({ open: false })}
         surface="panel"
         section={
-          { orders: "Pedidos", menu: "Carta y Precios", earnings: "Ganancias", settings: "Configuración" }[
+          { orders: "Pedidos", menu: "Carta y Precios", earnings: "Ganancias", cancelled: "Canceladas", settings: "Configuración" }[
             activeTab
           ]
         }
@@ -2872,9 +2893,9 @@ function ConfirmDeleteOrderDialog({
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/orders/${order.code}`, {
-        method: "DELETE",
-        headers: {
-        },
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "cancelled" }),
       });
       if (res.status === 401) {
         onUnauthorized();
@@ -2923,8 +2944,9 @@ function ConfirmDeleteOrderDialog({
               <strong className="text-gold tabular-nums">{formatARS(order.total)}</strong>?
             </p>
             <p>
-              Luego de eliminarlo tendrás el botón <strong className="text-[#F8FAFC]">Deshacer</strong>{" "}
-              arriba del tablero si fue un toque accidental.
+              La comanda queda guardada en la pestaña <strong className="text-[#F8FAFC]">Canceladas</strong>{" "}
+              (se borra para siempre solo desde ahí, con PIN). Si fue un toque accidental, tenés el botón{" "}
+              <strong className="text-[#F8FAFC]">Deshacer</strong> arriba del tablero.
             </p>
 
             {errorMsg && (
@@ -2948,7 +2970,7 @@ function ConfirmDeleteOrderDialog({
               onClick={() => void handleConfirm()}
               className="rounded-xl border border-red-400/60 bg-red-500/25 px-4 py-2.5 text-xs font-extrabold text-red-100 hover:bg-red-500/35 disabled:opacity-50"
             >
-              {deleting ? "Eliminando..." : "Sí, eliminar comanda"}
+              {deleting ? "Cancelando..." : "Sí, cancelar comanda"}
             </button>
           </div>
         </div>
