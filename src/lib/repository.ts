@@ -1,3 +1,4 @@
+import { normalizeScheduledTime, safeScheduledTime } from "@/lib/scheduled-time";
 import { promises as fs } from "node:fs";
 import {
   normalizeWeeklySchedule,
@@ -401,6 +402,7 @@ export interface CreateOrderInput {
   delivery_zone_id?: string | null;
   address?: string | null;
   address_notes?: string | null;
+  scheduled_time?: string | null;
   payment_method: PaymentMethod;
   cash_tendered?: number | null;
   items: Array<{
@@ -466,6 +468,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   }
   const cleanNotes =
     input.fulfillment_type === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
+  const cleanScheduledTime = normalizeScheduledTime(input.scheduled_time);
 
   const zones = settings.delivery_zones?.length
     ? settings.delivery_zones
@@ -591,6 +594,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           deliveryZoneName,
           address: cleanAddress,
           addressNotes: cleanNotes,
+      scheduledTime: cleanScheduledTime,
           paymentMethod: input.payment_method,
           cashTendered: cleanCashTendered,
           items: resolvedItems,
@@ -611,6 +615,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           delivery_zone_name: deliveryZoneName,
           address: cleanAddress,
           address_notes: cleanNotes,
+          ...(cleanScheduledTime ? { scheduled_time: cleanScheduledTime } : {}),
           payment_method: input.payment_method,
           cash_tendered: cleanCashTendered,
           items: resolvedItems,
@@ -630,6 +635,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
           return data as Order;
         }
 
+        if (error && error.message?.toLowerCase().includes("scheduled_time")) {
+          throw new Error("Falta ejecutar la migración SQL de scheduled_time en Supabase.");
+        }
         let finalError = error;
         const lowerErr = error?.message?.toLowerCase() ?? "";
         if (
@@ -685,6 +693,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       deliveryZoneName,
       address: cleanAddress,
       addressNotes: cleanNotes,
+      scheduledTime: cleanScheduledTime,
       paymentMethod: input.payment_method,
       cashTendered: cleanCashTendered,
       items: resolvedItems,
@@ -705,6 +714,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       delivery_zone_name: deliveryZoneName,
       address: cleanAddress,
       address_notes: cleanNotes,
+      scheduled_time: cleanScheduledTime,
       payment_method: input.payment_method,
       cash_tendered: cleanCashTendered,
       items: resolvedItems,
@@ -828,6 +838,7 @@ export interface UpdateOrderFullInput {
   delivery_zone_id?: string | null;
   address?: string | null;
   address_notes?: string | null;
+  scheduled_time?: string | null;
   payment_method: PaymentMethod;
   cash_tendered?: number | null;
   items: OrderItem[];
@@ -880,6 +891,7 @@ export async function updateOrderFull(
 
   const cleanNotes =
     fulfillmentType === "delivery" ? sanitizeText(input.address_notes, 180) || null : null;
+  const cleanScheduledTime = normalizeScheduledTime(input.scheduled_time);
 
   if (!Array.isArray(input.items) || input.items.length === 0) {
     throw new Error("La comanda debe tener al menos un ítem.");
@@ -991,6 +1003,7 @@ export async function updateOrderFull(
     deliveryZoneName,
     address: cleanAddress,
     addressNotes: cleanNotes,
+      scheduledTime: cleanScheduledTime,
     paymentMethod,
     cashTendered: cleanCashTendered,
     items: cleanItems,
@@ -1009,6 +1022,7 @@ export async function updateOrderFull(
     delivery_zone_name: deliveryZoneName,
     address: cleanAddress,
     address_notes: cleanNotes,
+    scheduled_time: cleanScheduledTime,
     payment_method: paymentMethod,
     cash_tendered: cleanCashTendered,
     items: cleanItems,
@@ -1029,6 +1043,22 @@ export async function updateOrderFull(
         .select("*")
         .maybeSingle();
       if (!error && data) return data as Order;
+      if (error && error.message?.toLowerCase().includes("scheduled_time")) {
+        if (cleanScheduledTime) {
+          throw new Error("Falta ejecutar la migración SQL de scheduled_time en Supabase.");
+        }
+        // Sin horario cargado y la columna todavía no existe: se guarda igual sin ese campo.
+        const noTimePayload = { ...updatePayload };
+        delete noTimePayload.scheduled_time;
+        const retry = await supabase
+          .from("orders")
+          .update(noTimePayload)
+          .eq("code", cleanCode)
+          .select("*")
+          .maybeSingle();
+        if (!retry.error && retry.data) return retry.data as Order;
+        if (retry.error) throw dbError(retry.error);
+      }
       if (error && error.message?.toLowerCase().includes("delivery_zone")) {
         const legacyPayload = { ...updatePayload };
         delete legacyPayload.delivery_zone_id;
@@ -1186,6 +1216,7 @@ function sanitizeOrderSnapshot(raw: Order): Order {
     address: fulfillment === "delivery" ? sanitizeText(raw.address, 180) || null : null,
     address_notes:
       fulfillment === "delivery" ? sanitizeText(raw.address_notes, 180) || null : null,
+    ...(safeScheduledTime(raw.scheduled_time) ? { scheduled_time: safeScheduledTime(raw.scheduled_time) } : {}),
     payment_method: raw.payment_method === "transfer" ? "transfer" : "cash",
     cash_tendered: cashTendered > 0 ? cashTendered : null,
     items,

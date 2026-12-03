@@ -126,6 +126,8 @@ export interface Order {
   delivery_zone_name?: string | null;
   address: string | null;
   address_notes: string | null;
+  /** Horario de entrega/retiro pedido por el cliente ("HH:MM"). null = lo antes posible. */
+  scheduled_time?: string | null;
   payment_method: PaymentMethod;
   cash_tendered: number | null;
   items: OrderItem[];

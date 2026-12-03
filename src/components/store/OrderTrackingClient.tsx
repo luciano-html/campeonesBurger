@@ -246,6 +246,15 @@ export function OrderTrackingClient({
           </span>
         </div>
 
+        {order.scheduled_time && (
+          <div className="flex items-start gap-2 text-celeste-soft">
+            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />
+            <p className="font-semibold text-[#F8FAFC]">
+              Horario pedido: <span className="tabular-nums text-gold">{order.scheduled_time} hs</span>
+            </p>
+          </div>
+        )}
+
         {order.fulfillment_type === "delivery" ? (
           <div className="flex items-start gap-2 text-celeste-soft">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />

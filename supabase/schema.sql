@@ -77,6 +77,7 @@ create table if not exists public.orders (
   delivery_zone_name text,
   address text,
   address_notes text,
+  scheduled_time text,
   payment_method text not null check (payment_method in ('transfer', 'cash')),
   cash_tendered integer,
   items jsonb not null,
@@ -304,3 +305,6 @@ values (
   '2022'
 )
 on conflict (id) do nothing;
+
+-- Horario de entrega/retiro pedido por el cliente ("HH:MM", opcional)
+alter table public.orders add column if not exists scheduled_time text;

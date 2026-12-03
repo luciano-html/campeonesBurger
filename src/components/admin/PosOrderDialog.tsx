@@ -6,6 +6,7 @@ import { UndoBanner } from "@/components/UndoBanner";
 import { DEFAULT_DELIVERY_ZONES } from "@/lib/burger-modules";
 import { formatComboSummary } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
+import { ScheduledTimeField } from "@/components/ScheduledTimeField";
 import type {
   CategoryConfig,
   FulfillmentType,
@@ -77,6 +78,7 @@ export function PosOrderDialog({
   const [customerPhone, setCustomerPhone] = useState("");
   const [address, setAddress] = useState("");
   const [addressNotes, setAddressNotes] = useState("");
+  const [scheduledTime, setScheduledTime] = useState("");
   const [cashTendered, setCashTendered] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -270,6 +272,7 @@ export function PosOrderDialog({
     setCustomerPhone("");
     setAddress("");
     setAddressNotes("");
+    setScheduledTime("");
     setCashTendered("");
     setErrorMsg(null);
     setRemovedPosSnapshot(null);
@@ -312,6 +315,7 @@ export function PosOrderDialog({
           delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
+          scheduled_time: scheduledTime || null,
           payment_method: paymentMethod,
           cash_tendered: paymentMethod === "cash" && parsedCash > 0 ? parsedCash : null,
           items: cart.map((item) => ({
@@ -710,6 +714,8 @@ export function PosOrderDialog({
                   </div>
                 </div>
               )}
+
+              <ScheduledTimeField value={scheduledTime} onChange={setScheduledTime} fulfillment={fulfillmentType} />
 
               {/* Pago */}
               <div className="space-y-2">

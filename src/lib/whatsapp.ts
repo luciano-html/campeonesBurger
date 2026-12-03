@@ -17,6 +17,7 @@ interface BuildWhatsappMessageParams {
   deliveryZoneName?: string | null;
   address: string | null;
   addressNotes: string | null;
+  scheduledTime?: string | null;
   paymentMethod: PaymentMethod;
   cashTendered: number | null;
   items: OrderItem[];
@@ -35,6 +36,7 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
     deliveryZoneName,
     address,
     addressNotes,
+    scheduledTime,
     paymentMethod,
     cashTendered,
     items,
@@ -65,6 +67,9 @@ export function buildWhatsappMessage(params: BuildWhatsappMessageParams): string
   } else {
     lines.push("*Entrega:* Retiro en local");
     lines.push(`*Punto de retiro:* ${settings.pickup_address}`);
+  }
+  if (scheduledTime) {
+    lines.push(`*Horario pedido:* ${scheduledTime} hs`);
   }
 
   lines.push("");

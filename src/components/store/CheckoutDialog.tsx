@@ -9,6 +9,7 @@ import {
 import { resolveComboComponents } from "@/lib/combos";
 import { getDeliveryFromPrice } from "@/lib/delivery";
 import { formatARS } from "@/lib/format";
+import { ScheduledTimeField } from "@/components/ScheduledTimeField";
 import type {
   FulfillmentType,
   Order,
@@ -63,6 +64,7 @@ export function CheckoutDialog({
   const [customerPhone, setCustomerPhone] = useState("");
   const [address, setAddress] = useState("");
   const [addressNotes, setAddressNotes] = useState("");
+  const [scheduledTime, setScheduledTime] = useState("");
   const [cashTendered, setCashTendered] = useState("");
   const [copiedAlias, setCopiedAlias] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -220,6 +222,7 @@ export function CheckoutDialog({
           fulfillment_type: fulfillmentType,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
+          scheduled_time: scheduledTime || null,
           payment_method: paymentMethod,
           cash_tendered:
             paymentMethod === "cash" && hasCashInput && parsedCash > 0 ? parsedCash : null,
@@ -505,6 +508,8 @@ export function CheckoutDialog({
                 </>
               )}
             </div>
+
+            <ScheduledTimeField value={scheduledTime} onChange={setScheduledTime} fulfillment={fulfillmentType} />
 
             {/* Medio de pago */}
             <div className="space-y-2.5">

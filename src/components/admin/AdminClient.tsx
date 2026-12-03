@@ -946,7 +946,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#071426] text-[#F8FAFC]">
+    <div className="flex min-h-screen flex-col bg-[#071426] text-[#F8FAFC]">
       {/* Barra superior operativa */}
       <header className="sticky top-0 z-30 border-b border-navy-border bg-[#0A192F]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-[1520px] flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -1129,7 +1129,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1520px] px-4 py-5">
+      <main className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-4 py-5">
         {activeTab === "orders" && (
           <div className="space-y-4">
             {/* Barra operativa de Pedidos (buscador + pedido mostrador) */}
@@ -2114,8 +2114,10 @@ export function AdminClient({ initialState }: AdminClientProps) {
           </div>
         )}
 
-        <footer className="mt-10 border-t border-navy-border pt-4 text-center">
-          <DeveloperCredit />
+        <footer className="mt-auto pt-10">
+          <div className="border-t border-navy-border pt-4 text-center">
+            <DeveloperCredit />
+          </div>
         </footer>
       </main>
 
@@ -2574,6 +2576,13 @@ function OrderCard({
           </div>
 
         {/* Dirección y Zona de envío visibles en todos los estados */}
+        {order.scheduled_time && (
+          <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-gold/60 bg-gold/15 px-2.5 py-1.5 text-xs font-extrabold text-gold">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            {order.fulfillment_type === "delivery" ? "Entregar" : "Retira"} a las{" "}
+            <span className="tabular-nums">{order.scheduled_time} hs</span>
+          </div>
+        )}
         {order.fulfillment_type === "delivery" ? (
           <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-celeste/45 bg-celeste/10 px-2.5 py-2 text-xs">
             <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-celeste" />

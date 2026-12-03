@@ -268,3 +268,8 @@ Dirección estética: **"La Caja Nocturna de la Selección"**.
 - «Eliminar» en el tablero NO borra: pasa la comanda a `cancelled` (PATCH) y aparece en la pestaña **Canceladas** (`CancelledOrdersPanel`). No suma a ganancias. El botón Deshacer sigue funcionando.
 - Borrado definitivo: `DELETE /api/orders/[code]` con body `{pin}`; solo si la comanda ya está cancelada. PIN en `src/lib/trash-pin.ts` (por defecto `campeon`, o env `CB_TRASH_PIN`), con rate limit de intentos fallidos.
 - El índice lateral de secciones (`SectionIndex`) se oculta en mobile (< md).
+
+## Horario de entrega/retiro
+- El cliente (checkout), el mostrador y la edición pueden fijar un horario opcional `scheduled_time` ("HH:MM", hora Argentina). Vacío = lo antes posible. Lógica en `src/lib/scheduled-time.ts`; columna `orders.scheduled_time` (hay que correr `supabase/schema.sql`).
+- Se ve en la tarjeta del gestor (chip dorado), en la comanda térmica (bloque «ENTREGAR/RETIRA A LAS»), en el seguimiento del cliente y en el mensaje de WhatsApp.
+- El crédito del desarrollador del panel va pegado al final de la página.

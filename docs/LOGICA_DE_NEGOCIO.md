@@ -658,3 +658,6 @@ Flujo de pedido web y POS, confirmación por WhatsApp con envío del seguimiento
 6. Actualizar `/privacidad` con el contacto y la ley del país.
 7. Correr `npm run typecheck`, `npm test` y `npm run build`. Adaptar los tests que dependen del prefijo, de los textos o de los conteos.
 8. Actualizar este documento y `AGENTS.md` con lo que cambió.
+
+## Horario de entrega o retiro
+El cliente puede pedir un horario (campo opcional en el checkout; también se carga/edita desde el mostrador y la edición). Si lo deja vacío, el pedido sale lo antes posible. El horario aparece en la tarjeta del gestor, en la comanda impresa (`ENTREGAR A LAS` / `RETIRA A LAS`), en la pantalla de seguimiento y en el mensaje de WhatsApp.

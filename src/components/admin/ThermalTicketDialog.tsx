@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { Printer, X } from "lucide-react";
 import { formatARS, formatTimeAR } from "@/lib/format";
 import { getTicketPayment } from "@/lib/ticket-payment";
+import { formatScheduledTime } from "@/lib/scheduled-time";
 import { getOrderTotalPatties } from "@/lib/supplies";
 import type { Order } from "@/types/domain";
 
@@ -25,6 +26,7 @@ function TicketReceiptContent({
   const totalPatties = getOrderTotalPatties(order);
   const shouldShowFooter = showTotals && totalPatties > 0;
   const payment = getTicketPayment(order);
+  const scheduledLabel = formatScheduledTime(order.scheduled_time);
 
   return (
     <div className="mx-auto w-full max-w-[302px] border border-slate-300 bg-white p-4 font-mono text-xs text-black shadow-md print:max-w-none print:border-none print:p-0 print:shadow-none">
@@ -66,6 +68,16 @@ function TicketReceiptContent({
           <p className="mt-1 text-xs font-extrabold uppercase">ENTREGA: RETIRA EN LOCAL</p>
         )}
       </div>
+
+      {/* Horario pedido por el cliente */}
+      {scheduledLabel && (
+        <div className="border-b-2 border-dashed border-black py-2.5 text-center">
+          <p className="text-[11px] font-extrabold uppercase tracking-wide">
+            {order.fulfillment_type === "delivery" ? "ENTREGAR A LAS" : "RETIRA A LAS"}
+          </p>
+          <p className="text-2xl font-extrabold tabular-nums">{scheduledLabel}</p>
+        </div>
+      )}
 
       {/* Pago: efectivo = total a cobrar; transferencia = PAGADO */}
       {payment && (

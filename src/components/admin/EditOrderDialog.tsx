@@ -6,6 +6,7 @@ import { UndoBanner } from "@/components/UndoBanner";
 import { DEFAULT_DELIVERY_ZONES } from "@/lib/burger-modules";
 import { formatComboSummary } from "@/lib/combos";
 import { formatARS } from "@/lib/format";
+import { ScheduledTimeField } from "@/components/ScheduledTimeField";
 import type {
   CategoryConfig,
   FulfillmentType,
@@ -73,6 +74,7 @@ export function EditOrderDialog({
   const [selectedZoneId, setSelectedZoneId] = useState<string>("");
   const [address, setAddress] = useState("");
   const [addressNotes, setAddressNotes] = useState("");
+  const [scheduledTime, setScheduledTime] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
   const [cashTendered, setCashTendered] = useState("");
   const [saving, setSaving] = useState(false);
@@ -109,6 +111,7 @@ export function EditOrderDialog({
       setSelectedZoneId(matchedZone ? matchedZone.id : "");
       setAddress(order.address ?? "");
       setAddressNotes(order.address_notes ?? "");
+      setScheduledTime(order.scheduled_time ?? "");
       setPaymentMethod(order.payment_method);
       setCashTendered(order.cash_tendered ? String(order.cash_tendered) : "");
       setLines(
@@ -282,6 +285,7 @@ export function EditOrderDialog({
           delivery_zone_id: fulfillmentType === "delivery" ? selectedZone?.id ?? null : null,
           address: fulfillmentType === "delivery" ? address.trim() : null,
           address_notes: fulfillmentType === "delivery" ? addressNotes.trim() : null,
+          scheduled_time: scheduledTime || null,
           payment_method: paymentMethod,
           cash_tendered: paymentMethod === "cash" && parsedCash > 0 ? parsedCash : null,
           items: cleanItems,
@@ -637,6 +641,8 @@ export function EditOrderDialog({
                     </div>
                   </div>
                 )}
+
+                <ScheduledTimeField value={scheduledTime} onChange={setScheduledTime} fulfillment={fulfillmentType} />
 
                 {/* Pago */}
                 <div className="space-y-2">
