@@ -19,7 +19,7 @@ Este documento concentra **todo el contexto funcional, arquitectónico, de dise�
      - **Carta y Precios:** edición rápida de precios/stock, creación y edición completa de platos, combos/promos, imágenes y recetas modulares.
      - **Ganancias (derecha de la nav):** arqueo abierto, historial de cierres de caja por fecha, reimpresión de comandas y conteo automático de insumos vendidos.
      - **Configuración (derecha de la nav):** zonas y valores de envío editables, porcentaje de descuento de papas en combo, WhatsApp, alias, dirección de retiro, horarios, categorías dinámicas y cambio de PIN.
-  4. **Comanda térmica de 80mm (`ThermalTicketDialog.tsx`):** el planchero **no usa pantalla KDS**; trabaja exclusivamente con el ticket impreso en papel térmico de 80mm (blanco y negro puro, **sin precios**).
+  4. **Comanda térmica de 80mm (`ThermalTicketDialog.tsx`):** el planchero **no usa pantalla KDS**; trabaja exclusivamente con el ticket impreso en papel térmico de 80mm (blanco y negro puro, **sin precios de ítems**; la única cifra es el recuadro de pago para el repartidor).
 
 ---
 
@@ -184,7 +184,7 @@ src/
 - **Paridad 1:1 en `Confirmar cierre de caja`:** `CloseCashDialog` muestra exactamente los mismos montos (`Transferencia`, `Efectivo`, `Envíos incluidos`, `Total acumulado`), insumos y `Detalle de lo vendido` (`buildItemsSummaryFromOrders`, incluyendo burgers, combos y bandejas de papas) que luego quedan guardados en `Ganancias`, más un aviso preventivo ámbar si todavía quedan pedidos abiertos en `Por entregar en local`, `En reparto` o `En preparación`.
 
 ### 5.8. Comanda térmica de 80mm (`ThermalTicketDialog.tsx`)
-- Papel blanco `#FFFFFF`, tinta negra `#000000`, fuente `JetBrains Mono`, **sin ningún precio ni total en dinero**.
+- Papel blanco `#FFFFFF`, tinta negra `#000000`, fuente `JetBrains Mono`, **sin precios de ítems ni desglose**. Única excepción: el recuadro de pago (`lib/ticket-payment.ts`), debajo de cliente/dirección: efectivo = `COBRAR (EFECTIVO)` + el **total de la venta** (nada más: sin vuelto ni aclaraciones); transferencia que ya salió de Pendiente = `PAGADO`; transferencia aún en Pendiente = `TRANSFERENCIA · SIN CONFIRMAR`; cancelado = sin recuadro. Vale para delivery y retiro.
 - En envíos `delivery`, encuadrar `ENVIAR A (ZONA):` + dirección + referencia dentro de `border-2 border-black`.
 - Al pie (cuando `showTotals && totalPatties > 0`): imprimir **únicamente** `TOTAL MEDALLONES PLANCHA: X`. **No repetir `BANDEJAS DE PAPAS:`** debajo porque las porciones de papas ya aparecen listadas en los ítems de arriba.
 

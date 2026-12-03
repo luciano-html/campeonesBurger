@@ -46,7 +46,7 @@
 3. El navegador abre WhatsApp hacia el número del local con ese mensaje, y la página pasa al **seguimiento en vivo** del pedido.
 4. En el panel, el pedido aparece solo en la columna "Pendiente" (la app **no manda** ningún mensaje de confirmación). El empleado le contesta al cliente **a mano en su WhatsApp**, que ya tiene el pedido escrito. Si es delivery, le informa el envío y lo **fija en la tarjeta** (zona o monto manual).
 5. Cuando el cliente confirma y manda el comprobante (si transfiere), el empleado toca **"Enviar seguimiento al cliente"**: es el único mensaje que la app arma en este paso, e incluye el link de seguimiento. Marca la **venta concretada**.
-6. El pedido avanza por cocina, luego reparto o retiro, y termina en entregado. Se imprime una **comanda térmica de 80 mm** sin precios para quien cocina.
+6. El pedido avanza por cocina, luego reparto o retiro, y termina en entregado. Se imprime una **comanda térmica de 80 mm** para quien cocina (sin precios de ítems; con el recuadro de pago para el repartidor, §11.2).
 7. Al terminar la jornada, **Cerrar caja** archiva los pedidos entregados y calcula totales por medio de pago, envíos, lo vendido e insumos consumidos.
 8. A los 30 días, un cron borra los datos personales y conserva importes y productos.
 
@@ -418,7 +418,8 @@ Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, 
 
 ### 11.2. Comanda térmica 80 mm (`ThermalTicketDialog`)
 
-- Blanco y negro puro, fuente monoespaciada, **sin precios ni totales en dinero** (es para cocina).
+- Blanco y negro puro, fuente monoespaciada, **sin precios de ítems** (es para cocina).
+- **Recuadro de pago** debajo del cliente y la dirección, para que el repartidor no tenga que preguntar: en **efectivo** dice `COBRAR (EFECTIVO)` y el **total de la venta** (nada más). En **transferencia**, si el pedido ya salió de Pendiente (el empleado confirmó la venta, o sea que el cliente mandó el comprobante), dice `PAGADO`; si sigue en Pendiente dice `TRANSFERENCIA · SIN CONFIRMAR`. Pedido cancelado: sin recuadro. Aplica a delivery y a retiro.
 - En delivery, un recuadro destacado con "ENVIAR A (ZONA):", dirección y referencia.
 - Lista ítems, variantes, componentes de combo, quitas y comentarios.
 - Al pie, solo "TOTAL MEDALLONES PLANCHA: X" (el insumo principal total). Los acompañamientos ya figuran en los ítems.

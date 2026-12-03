@@ -3,7 +3,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Printer, X } from "lucide-react";
-import { formatTimeAR } from "@/lib/format";
+import { formatARS, formatTimeAR } from "@/lib/format";
+import { getTicketPayment } from "@/lib/ticket-payment";
 import { getOrderTotalPatties } from "@/lib/supplies";
 import type { Order } from "@/types/domain";
 
@@ -23,6 +24,7 @@ function TicketReceiptContent({
 }) {
   const totalPatties = getOrderTotalPatties(order);
   const shouldShowFooter = showTotals && totalPatties > 0;
+  const payment = getTicketPayment(order);
 
   return (
     <div className="mx-auto w-full max-w-[302px] border border-slate-300 bg-white p-4 font-mono text-xs text-black shadow-md print:max-w-none print:border-none print:p-0 print:shadow-none">
@@ -64,6 +66,29 @@ function TicketReceiptContent({
           <p className="mt-1 text-xs font-extrabold uppercase">ENTREGA: RETIRA EN LOCAL</p>
         )}
       </div>
+
+      {/* Pago: efectivo = total a cobrar; transferencia confirmada = PAGADO */}
+      {payment && (
+        <div className="border-b-2 border-dashed border-black py-2.5">
+          {payment.kind === "cash" && (
+            <div className="border-4 border-black p-2 text-center">
+              <p className="text-[11px] font-extrabold uppercase tracking-wide">COBRAR (EFECTIVO)</p>
+              <p className="text-2xl font-extrabold tabular-nums">{formatARS(payment.total)}</p>
+            </div>
+          )}
+          {payment.kind === "paid" && (
+            <div className="border-4 border-black p-2 text-center">
+              <p className="text-2xl font-extrabold uppercase tracking-wider">PAGADO</p>
+              <p className="text-[11px] font-extrabold uppercase">TRANSFERENCIA</p>
+            </div>
+          )}
+          {payment.kind === "transfer_unconfirmed" && (
+            <p className="text-center text-xs font-extrabold uppercase">
+              TRANSFERENCIA · SIN CONFIRMAR
+            </p>
+          )}
+        </div>
+      )}
 
       {/* Detalle limpio de hamburguesas / platos y modificaciones */}
       <div
