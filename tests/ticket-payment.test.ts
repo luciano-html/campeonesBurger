@@ -16,16 +16,10 @@ describe("pago en la comanda", () => {
     });
   });
 
-  it("transferencia que ya salió de Pendiente: pagado", () => {
-    for (const status of ["preparing", "ready_pickup", "delivering", "completed"] as const) {
+  it("transferencia: siempre pagado (también en Pendiente)", () => {
+    for (const status of ["pending_wsp", "preparing", "ready_pickup", "delivering", "completed"] as const) {
       expect(getTicketPayment({ payment_method: "transfer", status, total: 100 })).toEqual({ kind: "paid" });
     }
-  });
-
-  it("transferencia todavía pendiente: sin confirmar, no pagado", () => {
-    expect(getTicketPayment({ payment_method: "transfer", status: "pending_wsp", total: 100 })).toEqual({
-      kind: "transfer_unconfirmed",
-    });
   });
 
   it("pedido cancelado: no muestra pago", () => {

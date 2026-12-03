@@ -67,7 +67,7 @@ function TicketReceiptContent({
         )}
       </div>
 
-      {/* Pago: efectivo = total a cobrar; transferencia confirmada = PAGADO */}
+      {/* Pago: efectivo = total a cobrar; transferencia = PAGADO */}
       {payment && (
         <div className="border-b-2 border-dashed border-black py-2.5">
           {payment.kind === "cash" && (
@@ -78,14 +78,9 @@ function TicketReceiptContent({
           )}
           {payment.kind === "paid" && (
             <div className="border-4 border-black p-2 text-center">
-              <p className="text-2xl font-extrabold uppercase tracking-wider">PAGADO</p>
-              <p className="text-[11px] font-extrabold uppercase">TRANSFERENCIA</p>
+              <p className="text-[11px] font-extrabold uppercase tracking-wide">TRANSFERENCIA</p>
+              <p className="text-2xl font-extrabold uppercase tabular-nums">PAGADO</p>
             </div>
-          )}
-          {payment.kind === "transfer_unconfirmed" && (
-            <p className="text-center text-xs font-extrabold uppercase">
-              TRANSFERENCIA · SIN CONFIRMAR
-            </p>
           )}
         </div>
       )}

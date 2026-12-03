@@ -419,7 +419,7 @@ Cada tarjeta permite: editar, borrar (con Deshacer), imprimir comanda, avanzar, 
 ### 11.2. Comanda térmica 80 mm (`ThermalTicketDialog`)
 
 - Blanco y negro puro, fuente monoespaciada, **sin precios de ítems** (es para cocina).
-- **Recuadro de pago** debajo del cliente y la dirección, para que el repartidor no tenga que preguntar: en **efectivo** dice `COBRAR (EFECTIVO)` y el **total de la venta** (nada más). En **transferencia**, si el pedido ya salió de Pendiente (el empleado confirmó la venta, o sea que el cliente mandó el comprobante), dice `PAGADO`; si sigue en Pendiente dice `TRANSFERENCIA · SIN CONFIRMAR`. Pedido cancelado: sin recuadro. Aplica a delivery y a retiro.
+- **Recuadro de pago** debajo del cliente y la dirección, para que el repartidor no tenga que preguntar: en **efectivo** dice `COBRAR (EFECTIVO)` y el **total de la venta** (nada más). En **transferencia** dice siempre `PAGADO` (nunca se imprime «sin confirmar»). Pedido cancelado: sin recuadro. Aplica a delivery y a retiro.
 - En delivery, un recuadro destacado con "ENVIAR A (ZONA):", dirección y referencia.
 - Lista ítems, variantes, componentes de combo, quitas y comentarios.
 - Al pie, solo "TOTAL MEDALLONES PLANCHA: X" (el insumo principal total). Los acompañamientos ya figuran en los ítems.
