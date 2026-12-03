@@ -188,6 +188,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
   );
   const storeOpen = useStoreOpen(settings);
   const [pinConfigInput, setPinConfigInput] = useState("");
+  const [securityPinInput, setSecurityPinInput] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
 
@@ -624,6 +625,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
         auto_schedule: autoScheduleInput,
         weekly_schedule: weeklyInput,
         admin_pin: trimmedNewPin || undefined,
+        security_pin: trimmedNewPin ? securityPinInput : undefined,
       }),
     });
     if (res.status === 401) {
@@ -639,6 +641,7 @@ export function AdminClient({ initialState }: AdminClientProps) {
       // El servidor renueva la cookie de esta sesión; las otras sesiones quedan cerradas.
       setPinConfigInput("");
     }
+    if (trimmedNewPin.length >= 6) setSecurityPinInput("");
     settingsDirtyRef.current = false;
     zonesDirtyRef.current = false;
     setSettingsSaved(true);
@@ -1912,6 +1915,25 @@ export function AdminClient({ initialState }: AdminClientProps) {
                     placeholder="Dejar vacío para mantener el actual (mínimo 6 caracteres)"
                     className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
                   />
+                  {pinConfigInput.trim().length > 0 && (
+                    <div className="mt-3">
+                      <label
+                        htmlFor="cfg-security-pin"
+                        className="mb-1 block text-xs font-bold text-celeste-soft"
+                      >
+                        PIN de seguridad (para autorizar el cambio)
+                      </label>
+                      <input
+                        id="cfg-security-pin"
+                        type="password"
+                        autoComplete="off"
+                        value={securityPinInput}
+                        onChange={(e) => setSecurityPinInput(e.target.value)}
+                        placeholder="PIN de seguridad del dueño"
+                        className="w-full rounded-xl border border-navy-border bg-[#071426] px-3.5 py-2.5 font-mono text-sm text-[#F8FAFC] placeholder:text-celeste-soft/50 focus:border-celeste focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {settingsError && (

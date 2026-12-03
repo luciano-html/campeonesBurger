@@ -5,6 +5,7 @@ import {
   pinVersionOf,
   requireAdminPin,
 } from "@/lib/admin-auth";
+import { requireTrashPin } from "@/lib/trash-pin";
 import { updateStoreSettings } from "@/lib/repository";
 import { hashPin, MIN_PIN_LENGTH, sanitizeText, publicErrorMessage } from "@/lib/security";
 import { normalizeWeeklySchedule, validateWeeklySchedule } from "@/lib/store-schedule";
@@ -91,6 +92,12 @@ export async function PATCH(request: Request) {
       patch.closed_message = sanitizeText(body.closed_message, 220) || "Ahora estamos cerrados.";
     }
     if (typeof body.admin_pin === "string" && body.admin_pin.trim().length > 0) {
+      // Cambiar el PIN de acceso exige el PIN de seguridad del dueño (un empleado no puede).
+      const pinErr = await requireTrashPin(
+        request,
+        (body as { security_pin?: unknown }).security_pin
+      );
+      if (pinErr) return pinErr;
       const cleanPin = sanitizeText(body.admin_pin, 32);
       if (cleanPin.length < MIN_PIN_LENGTH) {
         return NextResponse.json(

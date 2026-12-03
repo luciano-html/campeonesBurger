@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { checkAdminPin, requireAdminPin } from "@/lib/admin-auth";
 import { rateLimit } from "@/lib/rate-limit";
-import { verifyTrashPin } from "@/lib/trash-pin";
+import { requireTrashPin } from "@/lib/trash-pin";
 import { getClientIp, matchesTrackingToken, publicErrorMessage } from "@/lib/security";
 import { isTrackingExpired } from "@/lib/site";
 import {
@@ -199,18 +199,8 @@ export async function DELETE(
     const { code } = await params;
     const body = (await request.json().catch(() => ({}))) as { pin?: unknown };
 
-    const key = `trashpin:${getClientIp(request)}`;
-    const limit = { limit: 5, windowSeconds: 600 };
-    if (!(await rateLimit(key, { ...limit, increment: false }))) {
-      return NextResponse.json(
-        { error: "Demasiados intentos. Probá de nuevo en unos minutos." },
-        { status: 429 }
-      );
-    }
-    if (!verifyTrashPin(body.pin)) {
-      await rateLimit(key, limit);
-      return NextResponse.json({ error: "PIN incorrecto." }, { status: 403 });
-    }
+    const pinErr = await requireTrashPin(request, body.pin);
+    if (pinErr) return pinErr;
 
     const current = await getOrderByCode(code);
     if (!current) {

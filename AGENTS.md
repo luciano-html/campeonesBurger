@@ -273,3 +273,4 @@ Dirección estética: **"La Caja Nocturna de la Selección"**.
 - El cliente (checkout), el mostrador y la edición pueden fijar un horario opcional `scheduled_time` ("HH:MM", hora Argentina). Vacío = lo antes posible. Lógica en `src/lib/scheduled-time.ts`; columna `orders.scheduled_time` (hay que correr `supabase/schema.sql`).
 - Se ve en la tarjeta del gestor (chip dorado), en la comanda térmica (bloque «ENTREGAR/RETIRA A LAS»), en el seguimiento del cliente y en el mensaje de WhatsApp.
 - El crédito del desarrollador del panel va pegado al final de la página.
+- **PIN de seguridad** (`src/lib/trash-pin.ts`, `campeon` por defecto o env `CB_TRASH_PIN`): además de borrar comandas canceladas, se exige para **cambiar el PIN de acceso /admin** (campo `security_pin` en `PATCH /api/settings`, mismo límite de intentos). Un empleado con el panel abierto no puede cambiar el PIN.

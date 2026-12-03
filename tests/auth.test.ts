@@ -70,12 +70,29 @@ describe("sesión del panel (cookie httpOnly)", () => {
     expect((await GET(req("/api/admin/auth", { cookie: await login() }))).status).toBe(200);
   });
 
+  it("cambiar el PIN exige el PIN de seguridad del dueño", async () => {
+    const { PATCH } = await import("@/app/api/settings/route");
+    const cookie = await login("2022", "9.9.9.9");
+    const sinPin = await PATCH(
+      req("/api/settings", { method: "PATCH", body: { admin_pin: "otro-pin-456" }, cookie })
+    );
+    expect(sinPin.status).toBe(403);
+    const malPin = await PATCH(
+      req("/api/settings", { method: "PATCH", body: { admin_pin: "otro-pin-456", security_pin: "mal" }, cookie })
+    );
+    expect(malPin.status).toBe(403);
+  });
+
   it("cambiar el PIN cierra las otras sesiones y renueva la actual", async () => {
     const { PATCH } = await import("@/app/api/settings/route");
     const { GET } = await import("@/app/api/admin/auth/route");
     const oldCookie = await login("2022", "2.2.2.2");
     const res = await PATCH(
-      req("/api/settings", { method: "PATCH", body: { admin_pin: "nuevo-pin-123" }, cookie: oldCookie })
+      req("/api/settings", {
+        method: "PATCH",
+        body: { admin_pin: "nuevo-pin-123", security_pin: "campeon" },
+        cookie: oldCookie,
+      })
     );
     expect(res.status).toBe(200);
     const renewed = (res.headers.get("set-cookie") ?? "").split(";")[0];
