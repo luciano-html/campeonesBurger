@@ -131,7 +131,8 @@ function launchDesktop(phone: string, text: string, label: string): void {
 /** Entrega un mensaje (link `wa.me` generado por las plantillas) según el modo elegido en este dispositivo. */
 export function sendWsp(url: string, label = ""): void {
   const { phone, text } = parseWhatsappUrl(url);
-  const mode = getWspMode();
+  // Sin texto (solo abrir el chat) no tiene sentido «copiar»: se abre el chat en la app.
+  const mode = getWspMode() === "copy" && !text ? "desktop" : getWspMode();
   if (mode === "copy") {
     void copyToClipboard(text).then((ok) =>
       emitFeedback({ kind: ok ? "copied" : "copy-failed", label, phone, text })

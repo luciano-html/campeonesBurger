@@ -74,7 +74,7 @@ import {
   calculateSuppliesSummary,
   getOrderTotalPatties,
 } from "@/lib/supplies";
-import { buildCustomerWhatsappUrl, buildOnTheWayWhatsappUrl } from "@/lib/whatsapp";
+import { buildCustomerWhatsappUrl, buildOnTheWayWhatsappUrl, normalizeArgentinePhone } from "@/lib/whatsapp";
 import { sendWsp, wspClick } from "@/lib/wsp-send";
 import { WspFeedbackToast, WspModeMenu } from "@/components/admin/WspSendControls";
 import type {
@@ -2278,6 +2278,8 @@ function OrderCard({
   onReport?: () => void;
 }) {
   const hasPhone = Boolean(order.customer_phone.trim());
+  // Botón WSP chico: solo abre el chat con el cliente, sin mensaje precargado.
+  const chatOnlyUrl = `https://wa.me/${normalizeArgentinePhone(order.customer_phone)}?text=`;
   const isWspFlow = Boolean(onToggleWsp);
   const [manualShipping, setManualShipping] = useState("");
   // Aviso "salió el cadete": solo marca visual en esta pantalla (no se guarda).
@@ -2548,11 +2550,11 @@ function OrderCard({
               {hasPhone && <span>{order.customer_phone}</span>}
               {hasPhone && !isWspFlow && (
                 <a
-                  href={buildCustomerWhatsappUrl(order, { transferAlias })}
+                  href={chatOnlyUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={(e) => wspClick(e, buildCustomerWhatsappUrl(order, { transferAlias }), order.customer_name)}
-                  title={`Abrir WhatsApp con ${order.customer_name}`}
+                  onClick={(e) => wspClick(e, chatOnlyUrl, order.customer_name)}
+                  title={`Abrir chat de WhatsApp con ${order.customer_name} (sin mensaje)`}
                   aria-label={`Abrir chat de WhatsApp con ${order.customer_name}`}
                   className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-500/25"
                 >
